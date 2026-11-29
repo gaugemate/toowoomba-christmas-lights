@@ -14,7 +14,7 @@ const nameFields = (first = '', last = '') => `
 const addrKey = v => String(v || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 const sameAddress = (d, place) => addrKey(d.address) === addrKey(place.title)
   && (!d.suburb || !place.suburb || addrKey(d.suburb) === addrKey(place.suburb));
-import { Guide, fmtDist, metres, bearingWords } from './guide.js';
+import { Guide, fmtDist, metres, bearingWords, bearingDeg } from './guide.js';
 import { APP_VERSION } from './version.js';
 
 const L = window.L;
@@ -215,8 +215,9 @@ function closePopup() { const o = $('#popup'); if (o) o.remove(); }
 // still: a picture of the map (no moving or zooming), so a finger on it scrolls the page.
 // twoFinger: on phones, one finger scrolls the page and two fingers move and zoom the map; tapping still works.
 const touchScreen = () => window.matchMedia('(pointer: coarse)').matches;
-function makeMap(el, { zoom = CONFIG.zoom, center = CONFIG.center, still = false, twoFinger = false } = {}) {
+function makeMap(el, { zoom = CONFIG.zoom, center = CONFIG.center, still = false, twoFinger = false, guide = false } = {}) {
   const lock = still ? { dragging: false, touchZoom: false, doubleClickZoom: false, scrollWheelZoom: false, boxZoom: false, keyboard: false }
+    : guide ? { dragging: false, touchZoom: 'center', doubleClickZoom: 'center', scrollWheelZoom: 'center', boxZoom: false, keyboard: false }
     : twoFinger && touchScreen() ? { dragging: false } : {};
   const map = L.map(el, { zoomControl: false, attributionControl: true, ...lock }).setView(center, zoom);
   if (!still) L.control.zoom({ position: 'bottomright' }).addTo(map);
@@ -828,6 +829,7 @@ function endDrive() {
 function onFix(p) {
   const D = state.plan.drive; if (!D) return;
   D.pos = [p.coords.latitude, p.coords.longitude]; D.acc = p.coords.accuracy || 20; D.fixes++;
+  headingFrom(p);
   if (!D.guide && !D.loading && !D.noRoute) loadLeg();
   else updateGuide();
 }
@@ -903,11 +905,52 @@ function drawGuideMap(newLeg) {
     D.me = null;
   }
   if (D.pos) {
-    if (!D.me) D.me = L.circleMarker(D.pos, { radius: 10, color: '#fff', weight: 4, fillColor: '#1a73e8', fillOpacity: 1 }).addTo(D.layer);
-    else D.me.setLatLng(D.pos);
     map.setView(D.pos, Math.max(map.getZoom(), 16), { animate: !newLeg });
   }
+  if (newLeg && D.hd == null && D.line && D.line.length > 1) { // before we're moving: face along the road ahead
+    const ahead = D.line.find(p => metres(D.line[0], p) > 25) || D.line[D.line.length - 1];
+    D.hd = bearingDeg(D.line[0], ahead);
+  }
+  turnGuideMap();
 }
+
+// ---------- The drive map turns with the car ("heading up"), like a sat-nav ----------
+// The map sits in a frame that doesn't move. Inside it is a bigger, square map, turned so the way you're
+// driving points up; the car arrow is a little below the middle of the frame, so there's more road ahead to see.
+// The controls (zoom, credits) live on the frame, so they never turn.
+const CAR_Y = 0.70;
+function sizeGuideMap() {
+  const frame = $('#guideFrame'), el = $('#guideMap'), map = state.maps.guide;
+  if (!frame || !el || !map) return;
+  const w = frame.clientWidth, h = frame.clientHeight, cx = w / 2, cy = h * CAR_Y;
+  const r = Math.ceil(Math.max(Math.hypot(cx, cy), Math.hypot(cx, h - cy))) + 6; // reaches every corner, whichever way it turns
+  Object.assign(el.style, { width: 2 * r + 'px', height: 2 * r + 'px', left: cx - r + 'px', top: cy - r + 'px' });
+  for (const c of el.querySelectorAll('.leaflet-control-container .leaflet-bottom, .leaflet-control-container .leaflet-top')) frame.append(c);
+  map.invalidateSize({ pan: false });
+  const D = state.plan.drive; if (D && D.pos) map.setView(D.pos, map.getZoom(), { animate: false });
+}
+// Which way the car is heading, from the phone's GPS (or from where it's moved, if the phone doesn't say)
+function headingFrom(p) {
+  const D = state.plan.drive; if (!D) return;
+  const here = [p.coords.latitude, p.coords.longitude], gps = p.coords.heading, speed = p.coords.speed;
+  if (gps != null && !Number.isNaN(gps) && speed != null && speed > 1.5) { D.hd = gps; D.hdFrom = here; return; }
+  if (!D.hdFrom) { D.hdFrom = here; return; }
+  if (metres(D.hdFrom, here) >= 12) { D.hd = bearingDeg(D.hdFrom, here); D.hdFrom = here; }
+}
+function turnGuideMap(now = false) {
+  const D = state.plan.drive, el = $('#guideMap'), frame = $('#guideFrame');
+  if (!D || !el || !frame || D.hd == null) return;
+  // keep turning the short way round (e.g. 350° to 10° turns 20°, not 340°)
+  const prev = D.turned ?? D.hd;
+  let next = prev + ((((D.hd - prev) % 360) + 540) % 360 - 180);
+  if (Math.abs(next - prev) < 2 && D.turned != null) next = prev; // ignore tiny wobbles
+  D.turned = next;
+  frame.classList.toggle('instant', now);
+  el.style.transform = `rotate(${-next}deg)`;
+  el.style.setProperty('--hd', `${next}deg`); // stop numbers stay the right way up
+  frame.style.setProperty('--hd', `${-next}deg`); // the N on the compass points north
+}
+window.addEventListener('resize', () => { if (state.plan.drive && $('#guideFrame')) setTimeout(sizeGuideMap, 200); });
 
 function onArrive() {
   const P = state.plan, D = P.drive, t = driveTarget(), r = P.routes[P.chosen];
@@ -1040,7 +1083,11 @@ function renderDrive(v) {
     <div class="dots">${r.stops.map((_, i) => `<i class="${i < k ? 'done' : i === k ? 'now' : ''}"></i>`).join('')}</div>
     <div class="instr" id="instr" aria-live="polite"><div class="arrowbox" id="arrow">${arrowSVG('straight')}</div>
       <div class="instr-txt"><div class="dist" id="dist"></div><div class="what" id="what">${D.pos ? 'Getting directions…' : 'Finding where you are…'}</div></div></div>
-    <div class="map guide" id="guideMap"></div>
+    <div class="map guide headup leaflet-container" id="guideFrame">
+      <div class="guiderot" id="guideMap"></div>
+      <svg class="guidecar" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="18" fill="#fff"/><path d="M20 7 30 31 20 25 10 31z" fill="#1a73e8"/></svg>
+      <div class="guidecompass" aria-hidden="true"><span>N</span></div>
+    </div>
     <div class="card destcard">
       <div class="label">${t.kind === 'home' ? 'Heading back to' : 'Heading to'}</div>
       <b class="dest-name">${esc(t.d.address)}</b>
@@ -1055,7 +1102,9 @@ function renderDrive(v) {
   $('#endDrive', v).onclick = endDrive;
   $('#skipStop', v).onclick = () => (t.kind === 'home' ? endDriveDone() : advance());
   $('#voiceBtn', v).onclick = e => { D.voice = !D.voice; if (!D.voice) try { speechSynthesis.cancel(); } catch (x) { /* none */ } renderDrive(v); };
-  state.maps.guide = makeMap($('#guideMap', v), { center: D.pos || [t.d.lat, t.d.lng], zoom: 16 });
+  // The map turns with the car: it can't be dragged, and pinching zooms around the car
+  state.maps.guide = makeMap($('#guideMap', v), { center: D.pos || [t.d.lat, t.d.lng], zoom: 16, guide: true });
+  sizeGuideMap(); turnGuideMap(true);
   D.layer = null;
   drawGuideMap(true);
   if (D.pos && !D.guide && !D.loading) loadLeg(); else updateGuide();

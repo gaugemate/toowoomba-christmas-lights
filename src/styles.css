@@ -499,3 +499,13 @@ form.wiz .btn.w1, form.wiz .btn.w2{margin:0}
 .dpop-foot .mapsnote{grid-column:1 / -1;margin-top:-4px}
 .view.drive .mapsnote{color:#e3f1e7}
 .view.drive .mapschange{color:var(--gold-primary)}
+
+/* Guided drive: the map turns with the car */
+.map.guide.headup{position:relative;overflow:hidden;background:#dfe7e3}
+.guiderot{position:absolute;transform-origin:50% 50%;transition:transform .9s linear;will-change:transform}
+.guiderot .pin{transition:transform .9s linear;transform:rotate(var(--hd,0deg))}
+.headup.instant .guiderot, .headup.instant .guiderot .pin, .headup.instant .guidecompass span{transition:none}
+.guidecar{position:absolute;left:50%;top:70%;width:46px;height:46px;transform:translate(-50%,-50%);z-index:800;filter:drop-shadow(0 2px 4px rgba(0,0,0,.45));pointer-events:none}
+.guidecompass{position:absolute;right:10px;top:10px;z-index:800;width:38px;height:38px;border-radius:50%;background:#fff;box-shadow:0 1px 5px rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;pointer-events:none}
+.guidecompass span{display:block;font:800 15px Inter,system-ui,sans-serif;color:#c62828;transform:rotate(var(--hd,0deg));transition:transform .9s linear}
+.headup > .leaflet-bottom, .headup > .leaflet-top{z-index:900}

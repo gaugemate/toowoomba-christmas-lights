@@ -115,9 +115,13 @@ export class Guide {
 }
 
 // Used when the road service doesn't answer: just point the way
-export function bearingWords(from, to) {
+// Compass direction from one point to another, in degrees (0 = north, 90 = east)
+export function bearingDeg(from, to) {
   const y = Math.sin(toRad(to[1] - from[1])) * Math.cos(toRad(to[0]));
   const x = Math.cos(toRad(from[0])) * Math.sin(toRad(to[0])) - Math.sin(toRad(from[0])) * Math.cos(toRad(to[0])) * Math.cos(toRad(to[1] - from[1]));
-  const deg = (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+  return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+}
+export function bearingWords(from, to) {
+  const deg = bearingDeg(from, to);
   return ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'][Math.round(deg / 45) % 8];
 }
