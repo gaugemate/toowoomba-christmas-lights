@@ -837,8 +837,10 @@ async function loadLeg(reroute = false) {
   if (!D || !t || !D.pos) return;
   D.loading = true;
   if (!reroute) setInstr('straight', '', '', 'Getting directions…');
+  const at = state.plan.driveAt;
   const res = await svc.roadSteps({ lat: D.pos[0], lng: D.pos[1] }, t.d);
-  if (state.plan.drive !== D || driveTarget()?.d !== t.d) return; // the drive moved on meanwhile
+  // The drive moved on meanwhile (by stop number: the way back to the start is a new object every time it's asked for)
+  if (state.plan.drive !== D || state.plan.driveAt !== at) return;
   D.loading = false;
   if (res) { D.guide = new Guide({ steps: res.steps, line: res.line, dest: [t.d.lat, t.d.lng] }); D.line = res.line; D.noRoute = false; }
   else { D.guide = null; D.line = null; D.noRoute = true; }
@@ -877,7 +879,7 @@ function updateGuide() {
     toDest = metres(D.pos, [t.d.lat, t.d.lng]);
     if (!D.arrived) {
       const d = fmtDist(toDest);
-      setInstr('straight', d.n, d.u, `Head ${bearingWords(D.pos, [t.d.lat, t.d.lng])}. Tap Google Maps below for turn-by-turn.`);
+      setInstr('straight', d.n, d.u, `Head ${bearingWords(D.pos, [t.d.lat, t.d.lng])}. Tap Open maps below for turn-by-turn.`);
       if (toDest <= 50) return onArrive();
     }
   }
