@@ -837,9 +837,10 @@ function onFix(p) {
 async function loadLeg(reroute = false) {
   const D = state.plan.drive, t = driveTarget();
   if (!D || !t || !D.pos) return;
-  D.loading = true;
-  if (!reroute) setInstr('straight', '', '', 'Getting directions…');
   const at = state.plan.driveAt;
+  if (D.loading && D.loadingAt === at && !reroute) return; // already asking for this leg (only say the first turn once)
+  D.loading = true; D.loadingAt = at;
+  if (!reroute) setInstr('straight', '', '', 'Getting directions…');
   const res = await svc.roadSteps({ lat: D.pos[0], lng: D.pos[1] }, t.d);
   // The drive moved on meanwhile (by stop number: the way back to the start is a new object every time it's asked for)
   if (state.plan.drive !== D || state.plan.driveAt !== at) return;
@@ -1086,7 +1087,7 @@ function renderDrive(v) {
     <div class="map guide headup leaflet-container" id="guideFrame">
       <div class="guiderot" id="guideMap"></div>
       <svg class="guidecar" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="18" fill="#fff"/><path d="M20 7 30 31 20 25 10 31z" fill="#1a73e8"/></svg>
-      <div class="guidecompass" aria-hidden="true"><span>N</span></div>
+      <div class="guidecompass" aria-hidden="true"><svg viewBox="0 0 40 40"><path d="M20 3 25 15H15z" fill="#c62828"/><text x="20" y="30" text-anchor="middle" font-size="14" font-weight="800" fill="#c62828" font-family="Inter,system-ui,sans-serif">N</text></svg></div>
     </div>
     <div class="card destcard">
       <div class="label">${t.kind === 'home' ? 'Heading back to' : 'Heading to'}</div>
