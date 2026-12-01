@@ -1840,10 +1840,24 @@ async function renderAdd() {
 }
 
 /* =================================================================== APPROVALS (#admin) */
+// Approvals: shows the last waiting list this (admin's) phone saw straight away, greyed out with "Updating…",
+// then the fresh one. It doesn't wait for the map's list of displays, and asks "am I an admin?", "what's
+// waiting?" and "whose are they?" all at once.
+const ADMIN_CACHE = 'tcl.adminCache';
+function adminCache() { try { return localStorage.getItem(ADMIN_FLAG) ? JSON.parse(localStorage.getItem(ADMIN_CACHE) || 'null') : null; } catch (e) { return null; } }
+function saveAdminCache(pending, names) { try { localStorage.setItem(ADMIN_CACHE, JSON.stringify({ pending, names, at: Date.now() })); } catch (e) { /* full or private: fine */ } }
+function clearAdminCache() { try { localStorage.removeItem(ADMIN_CACHE); } catch (e) { /* private mode */ } }
+// Stands in for the database code while the remembered list is shown (nothing can be tapped then)
+const STALE_STORE = { mode: 'live', update: 1, unapprove: 1, signOut: 1, diagnose: 1, startNewYear: 1, getPhoto: async () => null };
+
 async function renderAdmin() {
   const v = $('#view-admin');
-  if (!v.querySelector('.card')) v.innerHTML = '<h1>Approvals</h1><p class="note on-page">Loading…</p>';
-  const S = await state.storeReady;
+  if (!v.querySelector('.card')) {
+    const c = adminCache();
+    if (c && Array.isArray(c.pending)) paintAdmin(STALE_STORE, { list: c.pending }, c.names || {}, true);
+    else v.innerHTML = '<h1>Approvals</h1><p class="note on-page">Loading…</p>';
+  }
+  const S = await state.storeOpen;
   if (S.mode === 'offline') {
     v.innerHTML = `<h1>Approvals</h1><div class="card"><p style="margin:0">Can't reach the database right now. Check your phone has signal, then close and reopen the app.</p></div>`;
     return;
@@ -1851,6 +1865,7 @@ async function renderAdmin() {
   // Ask "am I an admin?" and "what's waiting?" at the same time (the live list, once it's running, is used instead)
   const pendingP = state.pendingLive ? Promise.resolve({ list: state.pendingLive })
     : S.listPending().then(list => ({ list }), err => ({ err }));
+  const namesP = S.ownerNames ? S.ownerNames() : Promise.resolve({});
   const admin = await S.isAdmin();
   if (state.tab !== 'admin') return;
   if (!admin) {
@@ -1872,8 +1887,14 @@ async function renderAdmin() {
     return;
   }
   setAdminTab(true);
-  const [got, names] = await Promise.all([pendingP, S.ownerNames ? S.ownerNames() : {}]);
+  const [got, names] = await Promise.all([pendingP, namesP]);
   if (state.tab !== 'admin' || state.adminEditing) return;
+  paintAdmin(S, got, names, false);
+  if (!got.err && got.list) saveAdminCache(got.list, names);
+}
+
+function paintAdmin(S, got, names, stale) {
+  const v = $('#view-admin');
   const ownerLine = d => `Owner: ${names[d.id] ? esc(names[d.id]) : 'no name yet'}`;
   const loadErr = got.err || state.pendingError;
   const pending = got.list || state.pendingLive || [];
@@ -1919,6 +1940,11 @@ async function renderAdmin() {
     ${S.startNewYear ? `<div class="card newseason"><h2>New season</h2>
       <p class="note" style="margin:0">When Christmas is over, clear the map so addresses don't stay online all year. A copy of every display is kept in the database's archive first. People add their lights again next season.</p>
       <button class="btn wide redbtn" type="button" id="newYear">Start a new year (${newSeasonYear()})</button></div>` : ''}`;
+  v.classList.toggle('stale', stale);
+  if (stale) {
+    $('.adminhead', v)?.insertAdjacentHTML('afterend', '<p class="updating on-page" role="status"><span class="spinner" aria-hidden="true"></span>Updating…</p>');
+    return;
+  }
   // Full-size photos on the waiting cards, as they arrive
   // (a brand-new display can arrive a moment before its photo has finished sending, so try again for a few seconds)
   $$('[data-photo]', v).forEach(img => {
@@ -2004,7 +2030,7 @@ async function renderAdmin() {
     $('#diagOut', v).scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
   const so = $('#signOut', v);
-  if (so) so.onclick = async () => { await S.signOut(); setAdminTab(false); location.hash = 'plan'; toast('Signed out'); };
+  if (so) so.onclick = async () => { await S.signOut(); clearAdminCache(); setAdminTab(false); location.hash = 'plan'; toast('Signed out'); };
 }
 
 // ---------- Start a new year: several checks, then copy everything to the archive and clear the map ----------
@@ -2155,8 +2181,8 @@ async function start() {
   if (cached) state.displays = cached;
   try { if (localStorage.getItem(ADMIN_FLAG)) setAdminTab(true); } catch (e) { /* private mode */ }
   // The database code is big; load it in the background instead of making everyone wait for it
-  state.storeReady = openStore().then(async s => {
-    state.store = s;
+  state.storeOpen = openStore().then(s => { state.store = s; return s; });
+  state.storeReady = state.storeOpen.then(async s => {
     // If the sign-in changes (or finishes loading late), recheck the Admin button and page
     let lastUser = null;
     if (s.onUserChange) s.onUserChange(async () => {
@@ -2167,6 +2193,7 @@ async function start() {
       if (state.tab === 'admin' && !state.adminEditing) renderAdmin();
     });
     await loadDisplays();
+    if (state.tab === 'admin' && !state.adminEditing && $('#view-admin .card')) renderAdmin(); // the 'On the map' list, now it's here
     askOwnerName().catch(e => console.warn('name question', e));
     // Bring the screen up to date, unless someone is in the middle of filling something in
     const P = state.plan;
