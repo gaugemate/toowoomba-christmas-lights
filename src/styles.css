@@ -514,3 +514,8 @@ form.wiz .btn.w1, form.wiz .btn.w2{margin:0}
 #view-admin.stale .card, #view-admin.stale #liveList, #view-admin.stale #refreshAdmin{opacity:.55;pointer-events:none;filter:saturate(.6)}
 .updating{display:flex;align-items:center;gap:10px;margin:0 0 10px;font-weight:700;color:#fff}
 .updating .spinner{border-color:rgba(255,255,255,.3);border-top-color:var(--gold-primary)}
+
+/* A big photo spot shows the small preview blurred until the sharp photo has loaded */
+img.blurry{filter:blur(8px);clip-path:inset(0 round 14px)}
+img.minipic.blurry{clip-path:inset(0 round 10px)}
+img.dphoto, img.minipic{transition:filter .35s ease}

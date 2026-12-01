@@ -3,7 +3,7 @@ import { CONFIG } from './config.js';
 import { SIZES, planRoutes, shortlist, tourMinutes, hasMusic, MUSIC_VIEW_MIN, radioStation, parseHours, clockText, clockMinutes, nightMinutes, LAST_CALL } from './planner.js';
 import * as svc from './services.js';
 import { searchGnaf, nearestAddress } from './gnaf.js';
-import { openStore, cleanEntry, newSeasonYear, THUMB_MAX, PHOTO_MAX, offTonight, normLink, linkShort, LINK_TITLE_MAX } from './store.js';
+import { openStore, cleanEntry, newSeasonYear, THUMB_MAX, THUMB_SMALL, PHOTO_MAX, offTonight, normLink, linkShort, LINK_TITLE_MAX } from './store.js';
 
 // The owner's name note (Add my lights wizard, and the one-off question for people who added lights before names)
 const NAME_NOTE = 'This is a security feature only, and your name will <b>NEVER</b> be displayed publicly.';
@@ -1233,7 +1233,7 @@ function renderMapTab() {
       s.innerHTML = `<div class="dpop-panel">
         <div class="dpop-top"><span class="dpop-grab" aria-hidden="true"></span><button class="btn dpop-close" type="button">Close <span aria-hidden="true">✕</span></button></div>
         <div class="dpop-body">
-          ${d.thumb ? `<img class="dphoto" id="sheetPic" src="${esc(d.thumb)}" alt="Photo of the lights at ${esc(d.address)}">` : ''}
+          ${d.thumb ? `<img class="dphoto blurry" id="sheetPic" src="${esc(d.thumb)}" alt="Photo of the lights at ${esc(d.address)}">` : ''}
           <div><b style="font-size:1.3rem;display:block;line-height:1.25">${esc(d.address)}</b><span class="muted" style="font-weight:600">${esc(d.suburb)}</span></div>
           <div class="sz" style="display:flex;gap:8px;flex-wrap:wrap"><span class="tag gold">${stars(d.size)} ${sizeName(d.size)}</span>
             ${d.viewing === 'walk' ? '<span class="tag">Park and walk</span>' : ''}${(d.features || []).map(f => `<span class="tag">${esc(FEATURES[f] || f)}</span>`).join('')}</div>
@@ -1250,7 +1250,7 @@ function renderMapTab() {
       s.onclick = e => { if (e.target === s) closeDisplayPop(); }; // tapped the dimmed list around it
       $('.dpop-close', s).focus({ preventScroll: true });
     } else s.innerHTML = `<div class="card sheet${d.thumb ? ' haspic' : ''}">
-      ${d.thumb ? `<img class="dphoto" id="sheetPic" src="${esc(d.thumb)}" alt="Photo of the lights at ${esc(d.address)}">` : ''}
+      ${d.thumb ? `<img class="dphoto blurry" id="sheetPic" src="${esc(d.thumb)}" alt="Photo of the lights at ${esc(d.address)}">` : ''}
       <button class="x" type="button" aria-label="Close">×</button>
       <div><b style="font-size:1.25rem;display:block;padding-right:50px">${esc(d.address)}</b><span class="muted" style="font-weight:600">${esc(d.suburb)}</span></div>
       <div class="sz" style="display:flex;gap:8px;flex-wrap:wrap"><span class="tag gold">${stars(d.size)} ${sizeName(d.size)}</span>
@@ -1271,7 +1271,7 @@ function renderMapTab() {
       if (yes) toast(`Ticked: ${seenCount()} of ${state.displays.length} seen`);
     };
     // The small preview shows at once; the full photo replaces it when it arrives
-    if (d.thumb && state.store) state.store.getPhoto(d.id).then(img => { const el = $('#sheetPic', s); if (img && el) el.src = img; });
+    if (d.thumb && state.store) state.store.getPhoto(d.id).then(img => sharpen($('#sheetPic', s), img));
   }
 
   // "See full view": the map on the whole screen (one finger moves it); tap a dot for its card; Close goes back
@@ -1410,6 +1410,23 @@ function linkButton(d) {
     <small>Opens ${esc(linkShort(href))}</small></div>`;
 }
 
+// A smaller preview (48 x 36) from an older, bigger one: for the "Tidy up photos" button
+async function smallThumb(src) {
+  const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; });
+  const c = document.createElement('canvas'); c.width = 48; c.height = 36;
+  c.getContext('2d').drawImage(img, 0, 0, 48, 36);
+  let q = 0.6, out = '';
+  do { out = c.toDataURL('image/jpeg', q); q -= 0.1; } while (out.length > THUMB_SMALL && q > 0.2);
+  return out.startsWith('data:image/jpeg') && out.length < src.length ? out : null;
+}
+// A big photo spot shows the small preview blurred, then the sharp photo once it has loaded
+function sharpen(img, full) {
+  if (!img || !full) return;
+  const pre = new Image();
+  pre.onload = () => { img.src = full; img.classList.remove('blurry'); };
+  pre.src = full;
+}
+
 // A photo from the camera or library, made small enough to send: the full photo (up to about 1000 pixels
 // across, under 350 KB) and a small preview for lists (128 × 96). Done on the phone, so nothing big is uploaded.
 async function photoFromFile(file) {
@@ -1431,8 +1448,8 @@ async function photoFromFile(file) {
       q -= 0.08; if (q < 0.45) { side = Math.round(side * 0.8); q = 0.65; }
     }
     const r = Math.min(W / 4, H / 3); // the middle of the photo, 4:3
-    let thumb = '', tq = 0.62;
-    do { thumb = draw(128, 96, (W - r * 4) / 2, (H - r * 3) / 2, r * 4, r * 3, tq); tq -= 0.1; } while (thumb.length > THUMB_MAX && tq > 0.2);
+    let thumb = '', tq = 0.6;
+    do { thumb = draw(48, 36, (W - r * 4) / 2, (H - r * 3) / 2, r * 4, r * 3, tq); tq -= 0.1; } while (thumb.length > THUMB_SMALL && tq > 0.2);
     if (!image.startsWith('data:image/jpeg') || image.length > PHOTO_MAX || thumb.length > THUMB_MAX) throw new Error('could not shrink');
     return { image, thumb };
   } finally { URL.revokeObjectURL(url); }
@@ -1584,7 +1601,7 @@ function displayForm(v, { mode = 'new', initial = null, onSaved, onCancel }) {
   const drawPhoto = () => {
     const src = F.photo ? F.photo.image : F.photo === null ? null : (fullPhoto || d.thumb || null);
     photoBox.innerHTML = src
-      ? `<img class="dphoto" id="photoPrev" src="${esc(src)}" alt="Your photo">
+      ? `<img class="dphoto${src === d.thumb && !fullPhoto ? ' blurry' : ''}" id="photoPrev" src="${esc(src)}" alt="Your photo">
          <p class="note" style="margin:0">${F.photo ? (mode === 'admin' ? 'This photo will show once you save.' : "Looks great! We'll check it before it shows on the map.") : 'This is the photo people see.'}</p>
          <div class="row2"><button class="btn" type="button" data-ph="cam">${ICON.camera}Retake</button><button class="btn danger" type="button" data-ph="remove">Remove</button></div>
          <button class="linkbtn" type="button" data-ph="pick">Choose a different photo</button>`
@@ -1784,7 +1801,7 @@ async function renderAdd() {
           : `<h1>You've been added to the list!</h1><p style="margin:0">Please wait while an admin approves your display. It will show on the map once it's been checked.</p>`}
         <div class="myaddr">${ICON.pin}<div><b>${esc(d.address)}</b><small>${esc(d.suburb || '')}</small></div>
           <span class="tag ${d.status === 'approved' ? 'gold' : ''}">${d.status === 'approved' ? 'On the map' : 'Waiting for a check'}</span></div>
-        ${d.thumb ? `<img class="minipic" src="${esc(d.thumb)}" alt="Your photo">` : ''}
+        ${d.thumb ? `<img class="minipic blurry" data-mypic="${esc(d.id)}" src="${esc(d.thumb)}" alt="Your photo">` : ''}
         ${displaySummary(d)}
         ${d.status === 'approved' ? (offTonight(d)
           ? `<div class="offbox on"><p style="margin:0"><b>Your lights are switched off tonight.</b> Drives skip your house until tomorrow, when it turns itself back on.</p>
@@ -1796,6 +1813,7 @@ async function renderAdd() {
           : `<div class="row2"><button class="btn" type="button" data-mine="edit">Edit</button><button class="btn danger" type="button" data-mine="remove">Remove</button></div>`}
         ${d.status === 'approved' ? '<a class="linkbtn" href="#map">See it on the map</a>' : ''}
       </div>`).join('') + '<p class="note on-page" style="text-align:center">Merry Christmas from Toowoomba Christmas Lights!</p>';
+    $$('[data-mypic]', v).forEach(img => state.store?.getPhoto(img.dataset.mypic).then(full => sharpen(img, full)));
     $$('.mine', v).forEach(c => c.onclick = e => {
       const b = e.target.closest('[data-mine]'); if (!b) return;
       const d = mine.find(x => x.id === c.dataset.id);
@@ -1916,7 +1934,7 @@ function paintAdmin(S, got, names, stale) {
         ${(() => { const twin = [...state.displays, ...pending].find(o => o.id !== d.id && nearSameSpot(o, d));
           return twin ? `<p class="pinwarn"><b>Same map spot as ${esc(twin.address)}.</b> The dot was probably left at the middle of the street. Tap Edit and drag it onto the right house before approving.</p>` : ''; })()}
         ${normLink(d.link) ? `<p class="pinwarn"><b>Link to check:</b> “${esc(d.linkTitle || 'Visit our website')}” → <a href="${esc(normLink(d.link))}" target="_blank" rel="noopener nofollow">${esc(linkShort(normLink(d.link)))}</a><br><span style="font-size:.9rem">Tap it to open it and check it's suitable before approving. To take it off, tap Edit and clear the web address.</span></p>` : ''}
-        ${d.thumb ? `<div class="adminpic"><span class="tag gold">Photo to check</span><img class="dphoto" data-photo="${esc(d.id)}" src="${esc(d.thumb)}" alt="Photo of ${esc(d.address)}"></div>
+        ${d.thumb ? `<div class="adminpic"><span class="tag gold">Photo to check</span><img class="dphoto blurry" data-photo="${esc(d.id)}" src="${esc(d.thumb)}" alt="Photo of ${esc(d.address)}"></div>
           <button class="btn wide" type="button" data-act="nophoto">Remove the photo (keep the display)</button>` : ''}
         <a class="linkbtn" href="https://www.google.com/maps/search/?api=1&query=${d.lat},${d.lng}" target="_blank" rel="noopener">Check the spot on Google Maps</a>
         <button class="btn" type="button" data-act="edit">Edit</button>
@@ -1933,6 +1951,10 @@ function paintAdmin(S, got, names, stale) {
       <small class="rowmeta">${ownerLine(d)}<br>${sizeName(d.size)} · ${d.viewing === 'walk' ? 'Park and walk' : 'Drive past'}${d.hours ? ' · ' + esc(d.hours) : ''}${offTonight(d) ? ' · <b>switched off tonight</b>' : ''}</small>
       ${d.thumb ? `<img class="minipic" src="${esc(d.thumb)}" alt=""><button class="linkbtn" type="button" data-nophoto="${esc(d.id)}">Remove the photo</button>` : ''}
       <span class="adminbtns">${S.update && !String(d.id).startsWith('s') ? `<button class="btn" type="button" data-edit="${esc(d.id)}">Edit</button>` : ''}${S.unapprove && !String(d.id).startsWith('s') ? `<button class="btn" type="button" data-undo="${esc(d.id)}">Undo</button>` : ''}<button class="btn danger" type="button" data-remove="${esc(d.id)}">Remove</button></span></div></li>`; }).join('') || '<li class="group">No displays on the map yet</li>'}</ul>
+    ${(() => { const big = [...state.displays, ...pending].filter(x => x.thumb && x.thumb.length > THUMB_SMALL && !String(x.id).startsWith('s'));
+      return big.length ? `<div class="card" style="margin-top:14px" id="tidyCard"><h2>Tidy up photos</h2>
+        <p class="note" style="margin:0">${big.length} display${big.length > 1 ? 's have' : ' has'} an older, bigger photo preview. Tidying them makes the app open faster for everyone. The photos themselves don't change.</p>
+        <button class="btn go wide" type="button" id="tidyPhotos">Tidy up photos (${big.length})</button></div>` : ''; })()}
     <div class="card" style="margin-top:14px"><h2>Link for the Facebook post</h2><p class="note">People tap this to add their display.</p>
       <input type="text" readonly value="${esc(link)}" id="addLink"><button class="btn wide" type="button" id="copyLink">Copy link</button></div>
     ${S.signOut ? '<button class="linkbtn on-page" type="button" id="signOut" style="color:#fff">Sign out of admin on this phone</button>' : ''}
@@ -1949,12 +1971,23 @@ function paintAdmin(S, got, names, stale) {
   // (a brand-new display can arrive a moment before its photo has finished sending, so try again for a few seconds)
   $$('[data-photo]', v).forEach(img => {
     const get = tries => S.getPhoto(img.dataset.photo).then(src => {
-      if (src) img.src = src; else if (tries > 0 && img.isConnected) setTimeout(() => get(tries - 1), 2000);
+      if (src) sharpen(img, src); else if (tries > 0 && img.isConnected) setTimeout(() => get(tries - 1), 2000);
     });
     get(5);
   });
   const ny = $('#newYear', v);
   if (ny) ny.onclick = () => newYearSteps(S, pending.length);
+  const tp = $('#tidyPhotos', v);
+  if (tp) tp.onclick = async () => {
+    tp.disabled = true; tp.innerHTML = '<span class="spinner" aria-hidden="true"></span>Tidying…';
+    const big = [...state.displays, ...pending].filter(x => x.thumb && x.thumb.length > THUMB_SMALL && !String(x.id).startsWith('s'));
+    const list = [];
+    for (const x of big) { try { const t = await smallThumb(x.thumb); if (t) list.push({ id: x.id, thumb: t }); } catch (e) { /* skip that one */ } }
+    try {
+      await S.setThumbs(list, (n, all) => { tp.innerHTML = `<span class="spinner" aria-hidden="true"></span>Tidying… ${n} of ${all}`; });
+      state.pendingLive = null; await loadDisplays(); await renderAdmin(); toast(`Done: ${list.length} photo preview${list.length === 1 ? '' : 's'} tidied`);
+    } catch (e) { console.error(e); tp.disabled = false; tp.textContent = 'Tidy up photos'; toast("That didn't work. Check your signal and try again."); }
+  };
   $('#copyLink', v).onclick = async () => { try { await navigator.clipboard.writeText(link); toast('Link copied'); } catch (e) { $('#addLink', v).select(); toast('Select the link and copy it'); } };
   $('#refreshAdmin', v).onclick = async () => {
     // A spinning wheel while it fetches the latest displays (and checks for a newer version of the app);

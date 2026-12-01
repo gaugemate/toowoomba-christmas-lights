@@ -14,6 +14,8 @@ export const FIELDS = ['address', 'suburb', 'lat', 'lng', 'size', 'features', 'v
 
 // A photo's small preview (kept in the display) and the full photo (kept separately): JPEG pictures only
 export const THUMB_MAX = 12000, PHOTO_MAX = 350000;
+// Photo previews are now small (48 x 36): they come with the map's list, so they're kept light. Bigger, older ones get tidied.
+export const THUMB_SMALL = 3000;
 const isJpeg = (v, max) => typeof v === 'string' && v.length <= max && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(v);
 
 // Tonight, as a date: the night runs until 6am, so a display switched off at 9pm stays off until the next evening
@@ -113,6 +115,7 @@ function demoStore() {
       return true;
     },
     async ownerNameNeeded() { const o = owners(); return extra().filter(d => d.mine && !o[d.id]); },
+    async setThumbs(list) { const m = new Map(list.map(x => [x.id, x.thumb])); save(extra().map(d => (m.has(d.id) ? { ...d, thumb: m.get(d.id) } : d))); },
     async setOwnerName(ids, owner) { ids.forEach(id => setOwner(id, ownerDoc(owner))); },
     async ownerNames() { const o = owners(), out = {}; for (const k in o) out[k] = `${o[k].first} ${o[k].last}`; return out; },
     async isAdmin() { return true; },
@@ -314,6 +317,16 @@ async function liveStore(cfg) {
       const b = fs.writeBatch(db), me = ownerDoc(owner);
       ids.forEach(id => b.set(fs.doc(db, 'owners', id), { ...me, updatedAt: fs.serverTimestamp() }));
       await b.commit();
+    },
+    // Admin: put smaller photo previews in (the "Tidy up photos" button)
+    async setThumbs(list, onProgress = () => {}) {
+      let done = 0;
+      for (let i = 0; i < list.length; i += 300) {
+        const b = fs.writeBatch(db);
+        list.slice(i, i + 300).forEach(x => b.update(fs.doc(db, 'displays', x.id), { thumb: x.thumb }));
+        await b.commit(); done += Math.min(300, list.length - i); onProgress(done, list.length);
+      }
+      LS.set('lm.cache.approved', []);
     },
     // Admin: each display's owner's name
     async ownerNames() {
