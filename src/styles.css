@@ -519,3 +519,9 @@ form.wiz .btn.w1, form.wiz .btn.w2{margin:0}
 img.blurry{filter:blur(8px);clip-path:inset(0 round 14px)}
 img.minipic.blurry{clip-path:inset(0 round 10px)}
 img.dphoto, img.minipic{transition:filter .35s ease}
+
+/* Short numbered steps in a pop-up (readable in a moving car) */
+.popsteps{margin:0;padding:0;list-style:none;counter-reset:st;display:flex;flex-direction:column;gap:10px;font-size:1.15rem}
+.popsteps li{counter-increment:st;display:flex;align-items:center;gap:12px}
+.popsteps li::before{content:counter(st);flex:none;width:32px;height:32px;border-radius:50%;background:var(--green-primary);color:#fff;font-weight:800;display:flex;align-items:center;justify-content:center}
+.popsteps .ic{width:24px;height:24px;flex:none}

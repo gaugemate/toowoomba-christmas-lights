@@ -94,11 +94,56 @@ function chooseMaps(onPick) {
 document.addEventListener('click', e => {
   if (e.target.closest('.mapschange')) { e.preventDefault(); chooseMaps(); return; }
   const a = e.target.closest('a.mapsbtn');
-  if (!a || mapsApp()) return; // already chosen: the link simply opens their map
-  e.preventDefault();
+  if (!a) return;
   let t; try { t = JSON.parse(a.dataset.maps); } catch (x) { return; }
-  chooseMaps(k => { window.open(MAPS[k].url(t), '_blank', 'noopener'); }); // opened straight from the tap, so phones allow it
+  const open = () => { if (mapsApp()) window.open(MAPS[mapsApp()].url(t), '_blank', 'noopener'); else chooseMaps(k => { window.open(MAPS[k].url(t), '_blank', 'noopener'); }); };
+  // During a guided drive, a maps app only goes to this one stop: say so, and offer to stay
+  if (a.closest('.view.drive') && document.querySelector('#guideFrame')) {
+    e.preventDefault();
+    const name = mapsApp() ? MAPS[mapsApp()].name : 'Another maps app';
+    popup(`<h2 style="margin:0">Leave the guided drive?</h2><p style="margin:0">${esc(name)} only goes to this stop. We guide you to <b>every</b> display.</p>`,
+      [{ id: 'stay', text: 'Stay in the app', cls: 'go' }, { id: 'leave', text: mapsApp() ? `Use ${esc(name)}` : 'Use a maps app' }],
+      id => { if (id === 'leave') open(); }); // opened straight from a tap, so phones allow it
+    return;
+  }
+  if (mapsApp()) return; // already chosen: the link simply opens their map
+  e.preventDefault();
+  open();
 }, true);
+
+// ---------- "Add to your home screen": the app works best from there (guiding the drive, keeping its sign-in) ----------
+const NUDGE_KEY = 'tcl.homeNudge', NUDGE_DAYS = 3;
+const SHARE_ICON = '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="#1a73e8" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-label="Share"><path d="M12 3v12M7 8l5-5 5 5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg>';
+let installEvent = null; // Android Chrome's own "install" offer, when it makes one
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvent = e; });
+const onHomeScreen = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const inSocialApp = () => /FBAN|FBAV|FB_IAB|FBIOS|Instagram|Messenger/i.test(navigator.userAgent);
+const steps = list => `<ol class="popsteps">${list.map(x => `<li>${x}</li>`).join('')}</ol>`;
+function homeNudge() {
+  if (onHomeScreen() || $('#popup') || $('#arrival') || $('#dpop') || $('#namePrompt') || $('#mapsChoice') || state.plan.drive) return;
+  if (state.tab === 'add' && $('#addForm')) return; // not while adding lights
+  const phone = svc.isIPhone() ? 'iphone' : svc.isAndroid() ? 'android' : '';
+  if (!phone) return; // computers: nothing to add
+  try { if (Date.now() - Number(localStorage.getItem(NUDGE_KEY) || 0) < NUDGE_DAYS * 864e5) return; } catch (e) { /* private mode: ask */ }
+  const later = () => { try { localStorage.setItem(NUDGE_KEY, String(Date.now())); } catch (e) { /* private mode */ } };
+  const NOT_NOW = { id: 'later', text: 'Not now' };
+  if (inSocialApp() && phone === 'iphone') {
+    return popup(`<h2 style="margin:0">Open in Safari</h2><p style="margin:0">Works best there.</p>${steps(['Tap <b>⋯</b> top right', 'Tap <b>Open in browser</b>'])}`, [NOT_NOW], later);
+  }
+  if (inSocialApp()) {
+    const chrome = `intent://${location.host}${location.pathname}#Intent;scheme=https;package=com.android.chrome;end`;
+    return popup(`<h2 style="margin:0">Open in Chrome</h2><p style="margin:0">Works best there.</p>`,
+      [{ id: 'chrome', text: 'Open in Chrome', cls: 'go' }, NOT_NOW], id => { later(); if (id === 'chrome') location.href = chrome; });
+  }
+  if (phone === 'iphone') {
+    return popup(`<h2 style="margin:0">Add to Home Screen</h2><p style="margin:0">Works best as an app.</p>${steps([`Tap ${SHARE_ICON} <b>Share</b>`, 'Tap <b>Add to Home Screen</b>'])}`, [NOT_NOW], later);
+  }
+  if (installEvent) {
+    return popup(`<h2 style="margin:0">Install the app</h2><p style="margin:0">Works best from your home screen.</p>`,
+      [{ id: 'install', text: 'Install', cls: 'go' }, NOT_NOW], id => { later(); if (id === 'install') { installEvent.prompt(); installEvent = null; } });
+  }
+  popup(`<h2 style="margin:0">Add to Home screen</h2><p style="margin:0">Works best as an app.</p>${steps(['Tap <b>⋮</b> top right', 'Tap <b>Add to Home screen</b>'])}`, [NOT_NOW], later);
+}
 
 // A white card with a round icon and a heading (the spec's content card)
 const cardHead = (icon, title, extra = '') => `<div class="card-heading"><span class="card-icon">${icon}</span><h2>${title}</h2>${extra}</div>`;
@@ -2250,6 +2295,7 @@ async function start() {
     try { state.swReg = await navigator.serviceWorker.register('sw.js'); } catch (e) { /* preview pages can't use one */ }
   }
   startUpdateChecks();
+  setTimeout(homeNudge, 2500); // after the app has settled
 }
 
 /* ---------- Updates: phones keep home-screen apps paused in the background, so they'd keep running an old
