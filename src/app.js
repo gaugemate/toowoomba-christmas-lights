@@ -1836,6 +1836,7 @@ async function renderAdd() {
     $('#addRetry', v).onclick = () => { v.innerHTML = ''; renderAdd(); };
     return;
   }
+  setAddLabel(mine.length > 0);
   if (state.tab !== 'add' || A.editing) return;
 
   if (mine.length) {
@@ -1894,7 +1895,7 @@ async function renderAdd() {
   displayForm(v, {
     mode: 'new',
     onSaved: () => {
-      A.done = true; renderAdd(); scrollTop();
+      A.done = true; setAddLabel(true); renderAdd(); scrollTop();
       popup(`<h2>Your address has been added to the map</h2>
         <p style="margin:0">It will show for everyone once it's been checked. Thanks for lighting up Toowoomba!</p>`,
         [{ id: 'ok', text: 'OK', cls: 'go' }]);
@@ -2243,6 +2244,17 @@ function stopPendingWatch() {
   state.pendingLive = null; setAdminBadge(0);
 }
 
+// The menu says "Edit my lights" once this phone (its sign-in) has added or claimed a display
+const MINE_FLAG = 'tcl.hasMine';
+function setAddLabel(has) {
+  const l = $('#addTabLabel'); if (l) l.textContent = has ? 'Edit my lights' : 'Add my lights';
+  try { has ? localStorage.setItem(MINE_FLAG, '1') : localStorage.removeItem(MINE_FLAG); } catch (e) { /* private mode */ }
+}
+async function refreshAddLabel() {
+  try { const S = await state.storeReady; if (S.myDisplays) setAddLabel((await S.myDisplays()).length > 0); }
+  catch (e) { /* no signal: keep what it said last time */ }
+}
+
 function setAdminTab(yes) {
   $('#adminTab').hidden = !yes;
   $('nav.tabs').classList.toggle('four', yes);
@@ -2258,6 +2270,7 @@ async function start() {
   const cached = cachedDisplays();
   if (cached) state.displays = cached;
   try { if (localStorage.getItem(ADMIN_FLAG)) setAdminTab(true); } catch (e) { /* private mode */ }
+  try { if (localStorage.getItem(MINE_FLAG)) setAddLabel(true); } catch (e) { /* private mode */ }
   // The database code is big; load it in the background instead of making everyone wait for it
   state.storeOpen = openStore().then(s => { state.store = s; return s; });
   state.storeReady = state.storeOpen.then(async s => {
@@ -2268,6 +2281,7 @@ async function start() {
       if (key === lastUser) return;
       lastUser = key;
       await refreshAdminTab();
+      refreshAddLabel();
       if (state.tab === 'admin' && !state.adminEditing) renderAdmin();
     });
     await loadDisplays();
