@@ -9,7 +9,7 @@
   --white:#FFFFFF; --text-primary:#171717; --text-secondary:#66716B;
   --border:#D8DFDA; --border-dark:#B8C3BC; --error:#C62828;
   /* Spec type, spacing, corners, shadows, layout */
-  --font-main-heading:30px; --font-section-heading:21px; --font-body:17px; --font-small:14px; --font-navigation:12px;
+  --font-main-heading:30px; --font-section-heading:21px; --font-body:17px; --font-small:14px; --font-navigation:14px;
   --space-xs:4px; --space-sm:8px; --space-md:12px; --space-lg:16px; --space-xl:20px; --space-xxl:24px;
   --radius-small:10px; --radius-medium:14px; --radius-card:20px; --radius-pill:30px;
   --shadow-card:0 3px 12px rgba(0,0,0,.08); --shadow-button:0 4px 10px rgba(0,0,0,.15);
@@ -269,10 +269,11 @@ nav.tabs .badge{position:absolute;top:0;left:calc(50% + 6px);min-width:22px;heig
    3 buttons for the public, 4 (with Admin) on a phone signed in as an admin. */
 nav.tabs{position:relative;flex:none;z-index:100;background:var(--green-primary);border-top:1px solid #3C8058;display:grid;grid-template-columns:repeat(3,1fr);
   padding:6px max(8px,env(safe-area-inset-right,0px)) max(6px,calc(env(safe-area-inset-bottom,0px) - 18px)) max(8px,env(safe-area-inset-left,0px))}
-nav.tabs button{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;min-height:var(--nav-h);padding:4px 2px;border:0;background:transparent;
-  color:#D0E2D5;font-weight:600;font-size:var(--font-navigation);line-height:1.15;white-space:nowrap;cursor:pointer;-webkit-tap-highlight-color:transparent}
+nav.tabs button{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:var(--nav-h);padding:4px 2px;border:0;background:transparent;
+  color:#fff;font-weight:700;font-size:var(--font-navigation);line-height:1.15;white-space:nowrap;cursor:pointer;-webkit-tap-highlight-color:transparent}
 nav.tabs svg{width:25px;height:25px}
 nav.tabs.four{grid-template-columns:repeat(4,1fr)}
+nav.tabs.four button{font-size:13px} /* Admin's phone: four buttons */
 nav.tabs button[aria-selected="true"]{color:var(--gold-primary)}
 nav.tabs button[aria-selected="true"]::before{content:"";position:absolute;top:-6px;left:20%;width:60%;height:3px;border-radius:3px;background:var(--gold-primary)}
 @media (min-width:600px){nav.tabs{padding-left:max(8px,calc((100% - 560px) / 2));padding-right:max(8px,calc((100% - 560px) / 2))}}
@@ -321,7 +322,8 @@ nav.tabs button[aria-selected="true"]::before{content:"";position:absolute;top:-
   #featChips .chip{font-size:14px;padding:0 6px}
   .bigtime{font-size:2.6rem}
   .step{flex-basis:56px}
-  nav.tabs button{font-size:11px}
+  nav.tabs button{font-size:13px}
+  nav.tabs.four button{font-size:11px}
 }
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
 
