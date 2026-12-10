@@ -142,7 +142,7 @@ function showHomeGuide() {
     kind = 'social'; body = '<h2>Open in Chrome first</h2><p class="hgsub">Facebook can’t run the app properly.</p>';
     go = { text: 'Open in Chrome', act: () => { location.href = `intent://${location.host}${location.pathname}#Intent;scheme=https;package=com.android.chrome;end`; } };
   } else if (iphone && iPhoneOtherBrowser()) {
-    kind = 'iphone'; body = head + `<ol>${step(HG_ICON.share, 'Tap <b>Share</b> at the top right')}${step(HG_ICON.plus, 'Tap <b>Add to Home Screen</b>')}${step('Add', 'Tap <b>Add</b>')}</ol>`;
+    kind = 'iphone'; body = head + `<ol>${step(HG_ICON.share, 'Tap <b>Share</b> in the address bar')}${step(HG_ICON.plus, 'Tap <b>Add to Home Screen</b>')}${step('Add', 'Tap <b>Add</b>')}</ol>`;
   } else if (iphone) {
     kind = 'iphone'; arrow = true;
     body = head + `<ol>${step('⋯', 'Tap <b>⋯</b> at the bottom, then <b>Share</b>')}${step(HG_ICON.plus, 'Tap <b>Add to Home Screen</b><small>Scroll down if you can’t see it</small>')}${step('Add', 'Tap <b>Add</b>')}</ol>`;
