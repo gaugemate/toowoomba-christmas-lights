@@ -4,16 +4,17 @@ rules_version = '2';
 // - Anyone can add a display, but only as "pending", and only with the expected fields and sizes.
 // - Each phone gets a private anonymous ID; a display added from that phone carries it as ownerUid,
 //   so that phone (and nobody else) can see, edit or remove it.
-// - When the person who added it edits an approved display: changes to the size, features, how to see it,
-//   dates and hours stay on the map; changing the address, suburb, map spot or notes sends it back to "pending".
+// - When the person who added it edits an approved display, their changes go straight onto the map (size, features,
+//   how to see it, dates, hours, notes, photo, link), except a change of address: a different address or suburb, or
+//   the map spot moved more than about 50 m, sends it back to "pending" for a check.
 // - Only admins can see everyone's pending displays, approve them, or change or delete any display.
 // - A display can have a photo: a small preview ("thumb") in the display itself, and the full photo in
-//   photos/<display ID>. A photo is only public once its display is approved, and the person who added the
-//   display can only put up a new photo while it's waiting for a check (so every photo is checked).
+//   photos/<display ID>. A photo is only public once its display is approved. The first photo is checked with the
+//   display; after that, the person who added it can change the photo and it shows straight away.
 // - The person who added a display can switch it off for one night ("offDate" = that night's date, e.g. for
 //   bad weather) without it going back for a check. It turns itself back on the next day.
 // - A display can have a link to a website or Facebook page ("link", https:// only) with the owner's button
-//   wording ("linkTitle"). A new or changed link is checked like a new address; taking a link off needs no re-check.
+//   wording ("linkTitle"). It's checked with the display; after that, the owner can change it and it shows straight away.
 // - Owner's name (security only, never public): owners/<display ID> holds the first and last name of the person who
 //   added it. Someone on another phone (or whose browser forgot them) gets back in by picking their address and typing
 //   the same name: that writes claims/<their ID>_<display ID>, which lets that phone see and edit the display (with the
@@ -83,10 +84,11 @@ service cloud.firestore {
         && changed.hasOnly(['address', 'suburb', 'lat', 'lng', 'size', 'features', 'viewing',
                             'from', 'until', 'hours', 'notes', 'thumb', 'link', 'linkTitle', 'offDate', 'status', 'updatedAt'])
         && (after.status == 'pending'
-            || (before.status == 'approved' && after.status == 'approved'
-                && changed.hasOnly(['size', 'features', 'viewing', 'from', 'until', 'hours', 'thumb', 'link', 'linkTitle', 'offDate', 'updatedAt'])
-                && (!changed.hasAny(['thumb']) || after.thumb == '')       // taking a photo off needs no re-check
-                && (!changed.hasAny(['link', 'linkTitle']) || after.get('link', '') == '')));   // nor does taking a link off
+            || (before.status == 'approved' && after.status == 'approved'          // stays on the map...
+                && changed.hasOnly(['lat', 'lng', 'size', 'features', 'viewing', 'from', 'until', 'hours',
+                                    'notes', 'thumb', 'link', 'linkTitle', 'offDate', 'updatedAt'])   // ...unless the address or suburb changed
+                && math.abs(after.lat - before.lat) < 0.0005                          // ...or the dot moved more than about 50 m
+                && math.abs(after.lng - before.lng) < 0.0005));
     }
 
     match /displays/{id} {
@@ -110,9 +112,8 @@ service cloud.firestore {
         || isManager(id);
       allow create, update: if request.auth != null && goodPhoto(request.resource.data)
         && (isAdmin()
-            || (request.resource.data.ownerUid == request.auth.uid
-                && display().ownerUid == request.auth.uid && display().status == 'pending')
-            || (isManager(id) && request.resource.data.ownerUid == display().ownerUid && display().status == 'pending'));
+            || (request.resource.data.ownerUid == request.auth.uid && display().ownerUid == request.auth.uid)
+            || (isManager(id) && request.resource.data.ownerUid == display().ownerUid));
       allow delete: if isAdmin() || (request.auth != null && resource.data.ownerUid == request.auth.uid) || isManager(id);
     }
 

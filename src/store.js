@@ -80,6 +80,7 @@ function demoStore() {
     mode: 'demo',
     async getPhoto(id) { return photos()[id] || null; },
     async getDisplay(id) { return [...SAMPLE_DISPLAYS, ...extra()].find(d => d.id === id && d.status === 'approved' && !removed().has(id)) || null; },
+    async getOwn(id) { return extra().find(d => d.id === id) || null; },
     async setOffTonight(id, off) { save(extra().map(d => (d.id === id ? { ...d, offDate: off ? nightKey() : '' } : d))); },
     async setPhoto(id, image) { setPhoto(id, isJpeg(image, PHOTO_MAX) ? image : null); },
     async removePhoto(id) {
@@ -332,6 +333,12 @@ async function liveStore(cfg) {
     async ownerNames() {
       try { const out = {}; (await fs.getDocs(fs.collection(db, 'owners'))).docs.forEach(d => { out[d.id] = `${d.data().first} ${d.data().last}`; }); return out; }
       catch (e) { return {}; }
+    },
+    // The owner's (or an admin's) own display, fresh from the database: null if it's gone
+    async getOwn(id) {
+      await authReady;
+      const s = await fs.getDocFromServer(fs.doc(db, 'displays', id));
+      return s.exists() ? { id: s.id, ...s.data() } : null;
     },
     async update(id, entry, status) {
       const data = { ...cleanEntry(entry), status, updatedAt: fs.serverTimestamp() };

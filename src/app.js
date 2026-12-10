@@ -1473,8 +1473,12 @@ function listStatus(d) {
 /* =================================================================== ADD MY LIGHTS */
 // ---------- The display form: adding a display, editing your own, or an admin editing any ----------
 // mode: 'new' | 'edit' (the person who added it) | 'admin'
-// Changing the address or notes of an approved display sends it back for a check (only when not an admin).
-const MAJOR = ['address', 'suburb', 'lat', 'lng', 'notes'];
+// Once a display is approved, its owner's changes go straight onto the map, except a change of address
+// (a different address or suburb, or the dot moved more than about 50 m), which goes back for a check.
+const PIN_NUDGE = 0.0005; // about 50 m: moving the dot onto the right house isn't a new address (matches firestore.rules)
+const sameText = (a, b) => String(a || '').trim().replace(/\s+/g, ' ').toLowerCase() === String(b || '').trim().replace(/\s+/g, ' ').toLowerCase();
+const addressChanged = (before, after) => !sameText(before.address, after.address) || !sameText(before.suburb, after.suburb)
+  || Math.abs(after.lat - before.lat) >= PIN_NUDGE || Math.abs(after.lng - before.lng) >= PIN_NUDGE;
 
 // The owner's website or Facebook page, as a button on their display's card (opens in a new tab)
 function linkButton(d) {
@@ -1542,7 +1546,7 @@ function displayForm(v, { mode = 'new', initial = null, onSaved, onCancel }) {
   v.innerHTML = `
     ${mode !== 'new' ? '<button class="back" type="button" id="formBack">‹ Back</button>' : ''}
     ${wiz ? '<div class="wizhead" id="wizHead"></div>' : `<h1>${heading}</h1>`}
-    ${wiz ? '' : `<p class="note">${mode === 'edit' && d.status === 'approved' ? 'Changes to the size, what’s in it, how to see it and the times show straight away. Changing the address or notes means a quick re-check first.'
+    ${wiz ? '' : `<p class="note">${mode === 'edit' && d.status === 'approved' ? 'Your changes show straight away. Changing the address means a quick re-check first.'
       : 'Make your changes, then tap Save changes.'}</p>`}
     <form id="addForm" novalidate${wiz ? ' class="wiz" data-step="1"' : ''}>
       <div class="view">
@@ -1811,19 +1815,30 @@ function displayForm(v, { mode = 'new', initial = null, onSaved, onCancel }) {
         if (F.photo) status.textContent = 'Sending your display and photo…';
         await S.submit(entry, F.photo ? F.photo.image : null, owner()); clearToasts(); onSaved && onSaved({}); return;
       }
-      const before = cleanEntry(d), after = cleanEntry(entry);
-      // A new photo is checked first, like a new address; taking a photo off isn't
-      // A new or changed link is checked too; taking it off isn't
-      const major = MAJOR.some(k => JSON.stringify(before[k]) !== JSON.stringify(after[k])) || !!(photoChanged && F.photo) || !!(linkChanged && link);
-      const newStatus = mode === 'admin' ? d.status : (d.status === 'approved' && !major ? 'approved' : 'pending');
-      await S.update(d.id, entry, newStatus);
+      // Go by the display as it is in the database now, not as it was when this page opened: it may have been
+      // approved since (otherwise the owner's save would send it straight back to Approvals)
+      let cur = null;
+      if (S.getOwn) try { cur = await S.getOwn(d.id); } catch (ex) { console.warn('Latest copy', ex.code || ex); }
+      const base = cur || d, before = cleanEntry(base), after = cleanEntry(entry);
+      // Capitals or extra spaces (e.g. a phone filling in the suburb) aren't a new address: keep the saved spelling
+      if (sameText(before.address, after.address)) entry.address = base.address;
+      if (sameText(before.suburb, after.suburb)) entry.suburb = base.suburb;
+      const moved = addressChanged(before, after);
+      let oldRules = false;
+      let newStatus = mode === 'admin' ? base.status : (base.status === 'approved' && !moved ? 'approved' : 'pending');
+      try { await S.update(d.id, entry, newStatus); }
+      catch (ex) {
+        // Older database rules: a new photo, notes or link still needs a check. Send it that way rather than fail.
+        if (ex.code !== 'permission-denied' || mode === 'admin' || newStatus !== 'approved') throw ex;
+        newStatus = 'pending'; oldRules = true; await S.update(d.id, entry, newStatus);
+      }
       let photoErr = false;
       if (photoChanged) {
-        try { await S.setPhoto(d.id, F.photo ? F.photo.image : null, d.ownerUid); }
+        try { await S.setPhoto(d.id, F.photo ? F.photo.image : null, base.ownerUid); }
         catch (ex) { console.warn(ex); photoErr = true; }
       }
       clearToasts();
-      onSaved && onSaved({ backToCheck: d.status === 'approved' && newStatus === 'pending' });
+      onSaved && onSaved({ backToCheck: base.status === 'approved' && newStatus === 'pending', moved: !oldRules });
       if (photoErr) toast("Saved, but the photo didn't go through. Edit it and try the photo again.");
     } catch (ex) {
       console.error(ex); btn.disabled = false;
@@ -1848,7 +1863,7 @@ async function renderAdd() {
       onSaved: async r => {
         A.editing = null; await loadDisplays(); renderAdd(); scrollTop();
         popup(r.backToCheck
-          ? `<h2>Changes saved</h2><p style="margin:0">You changed the address, notes, photo or link, so your display will be back on the map once it's been checked.</p>`
+          ? `<h2>Changes saved</h2><p style="margin:0">${r.moved ? 'You changed the address, so your' : 'Your'} display will be back on the map once it's been checked.</p>`
           : `<h2>Changes saved</h2><p style="margin:0">Your display has been updated. Thanks for lighting up Toowoomba!</p>`,
           [{ id: 'ok', text: 'OK', cls: 'go' }]);
       }
@@ -2404,6 +2419,10 @@ function startUpdateChecks() {
   } catch (e) { /* nothing saved */ }
   checkForUpdate();
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkForUpdate(); });
+  // Back in the app on Add my lights: show the display as it is now (e.g. "added to the map" once it's approved)
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && state.tab === 'add' && !state.add.editing && !$('#view-add #addForm')) renderAdd();
+  });
   setInterval(checkForUpdate, 30 * 60000);
   setInterval(applyUpdate, 5000); // waiting for a safe moment (e.g. the end of a drive)
 }
