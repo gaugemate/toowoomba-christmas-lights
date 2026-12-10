@@ -112,37 +112,66 @@ document.addEventListener('click', e => {
 }, true);
 
 // ---------- "Add to your home screen": the app works best from there (guiding the drive, keeping its sign-in) ----------
+// A full-screen guide the first time the app is opened in a browser on a phone. "Not now" = not again for 3 days.
 const NUDGE_KEY = 'tcl.homeNudge', NUDGE_DAYS = 3;
-const SHARE_ICON = '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="#1a73e8" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-label="Share"><path d="M12 3v12M7 8l5-5 5 5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg>';
+const HG_ICON = {
+  share: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 8l5-5 5 5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg>',
+  plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M12 8.5v7M8.5 12h7"/></svg>',
+  arrow: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v15M6 13l6 6 6-6"/></svg>'
+};
 let installEvent = null; // Android Chrome's own "install" offer, when it makes one
-window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvent = e; });
+window.addEventListener('beforeinstallprompt', e => {
+  e.preventDefault(); installEvent = e;
+  if ($('#homeGuide[data-kind="android"]')) showHomeGuide(); // the offer came after the guide opened: swap the steps for one button
+});
+window.addEventListener('appinstalled', () => { installEvent = null; closeHomeGuide(); });
 const onHomeScreen = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 const inSocialApp = () => /FBAN|FBAV|FB_IAB|FBIOS|Instagram|Messenger/i.test(navigator.userAgent);
-const steps = list => `<ol class="popsteps">${list.map(x => `<li>${x}</li>`).join('')}</ol>`;
-function homeNudge() {
-  if (onHomeScreen() || $('#popup') || $('#arrival') || $('#dpop') || $('#namePrompt') || $('#mapsChoice') || state.plan.drive) return;
-  if (state.tab === 'add' && $('#addForm')) return; // not while adding lights
-  const phone = svc.isIPhone() ? 'iphone' : svc.isAndroid() ? 'android' : '';
-  if (!phone) return; // computers: nothing to add
-  try { if (Date.now() - Number(localStorage.getItem(NUDGE_KEY) || 0) < NUDGE_DAYS * 864e5) return; } catch (e) { /* private mode: ask */ }
+const iPhoneOtherBrowser = () => /CriOS|FxiOS|EdgiOS/i.test(navigator.userAgent); // Chrome, Firefox or Edge on an iPhone: Share is at the top
+function closeHomeGuide() { $('#homeGuide')?.remove(); }
+function showHomeGuide() {
   const later = () => { try { localStorage.setItem(NUDGE_KEY, String(Date.now())); } catch (e) { /* private mode */ } };
-  const NOT_NOW = { id: 'later', text: 'Not now' };
-  if (inSocialApp() && phone === 'iphone') {
-    return popup(`<h2 style="margin:0">Open in Safari</h2><p style="margin:0">Works best there.</p>${steps(['Tap <b>⋯</b> top right', 'Tap <b>Open in browser</b>'])}`, [NOT_NOW], later);
+  const iphone = svc.isIPhone();
+  const step = (tile, text) => `<li><span class="hgt">${tile}</span><span>${text}</span></li>`;
+  const head = '<h2>Add the app to your home screen</h2><p class="hgsub">Works best there. Takes 10 seconds.</p>';
+  let kind, body, go = null, arrow = false;
+  if (inSocialApp() && iphone) {
+    kind = 'social'; body = '<h2>Open in Safari first</h2><p class="hgsub">Facebook can’t run the app properly.</p>'
+      + `<ol>${step('⋯', 'Tap <b>⋯</b> at the top right')}${step(HG_ICON.share, 'Tap <b>Open in browser</b>')}</ol>`;
+  } else if (inSocialApp()) {
+    kind = 'social'; body = '<h2>Open in Chrome first</h2><p class="hgsub">Facebook can’t run the app properly.</p>';
+    go = { text: 'Open in Chrome', act: () => { location.href = `intent://${location.host}${location.pathname}#Intent;scheme=https;package=com.android.chrome;end`; } };
+  } else if (iphone && iPhoneOtherBrowser()) {
+    kind = 'iphone'; body = head + `<ol>${step(HG_ICON.share, 'Tap <b>Share</b> at the top right')}${step(HG_ICON.plus, 'Tap <b>Add to Home Screen</b>')}${step('Add', 'Tap <b>Add</b>')}</ol>`;
+  } else if (iphone) {
+    kind = 'iphone'; arrow = true;
+    body = head + `<ol>${step('⋯', 'Tap <b>⋯</b> at the bottom, then <b>Share</b>')}${step(HG_ICON.plus, 'Tap <b>Add to Home Screen</b><small>Scroll down if you can’t see it</small>')}${step('Add', 'Tap <b>Add</b>')}</ol>`;
+  } else if (installEvent) {
+    kind = 'install'; body = head;
+    go = { text: 'Install the app', act: () => { const ev = installEvent; installEvent = null; ev.prompt(); } };
+  } else {
+    kind = 'android'; body = head + `<ol>${step('⋮', 'Tap <b>⋮</b> at the top right')}${step(HG_ICON.plus, 'Tap <b>Add to Home screen</b>')}${step('OK', 'Tap <b>Install</b>')}</ol>`;
   }
-  if (inSocialApp()) {
-    const chrome = `intent://${location.host}${location.pathname}#Intent;scheme=https;package=com.android.chrome;end`;
-    return popup(`<h2 style="margin:0">Open in Chrome</h2><p style="margin:0">Works best there.</p>`,
-      [{ id: 'chrome', text: 'Open in Chrome', cls: 'go' }, NOT_NOW], id => { later(); if (id === 'chrome') location.href = chrome; });
-  }
-  if (phone === 'iphone') {
-    return popup(`<h2 style="margin:0">Add to Home Screen</h2><p style="margin:0">Works best as an app.</p>${steps([`Tap ${SHARE_ICON} <b>Share</b>`, 'Tap <b>Add to Home Screen</b>'])}`, [NOT_NOW], later);
-  }
-  if (installEvent) {
-    return popup(`<h2 style="margin:0">Install the app</h2><p style="margin:0">Works best from your home screen.</p>`,
-      [{ id: 'install', text: 'Install', cls: 'go' }, NOT_NOW], id => { later(); if (id === 'install') { installEvent.prompt(); installEvent = null; } });
-  }
-  popup(`<h2 style="margin:0">Add to Home screen</h2><p style="margin:0">Works best as an app.</p>${steps(['Tap <b>⋮</b> top right', 'Tap <b>Add to Home screen</b>'])}`, [NOT_NOW], later);
+  closeHomeGuide();
+  const o = document.createElement('div');
+  o.id = 'homeGuide'; o.dataset.kind = kind; o.setAttribute('role', 'dialog'); o.setAttribute('aria-modal', 'true'); o.setAttribute('aria-label', 'Add the app to your home screen');
+  o.innerHTML = `<div class="hgcard"><img class="hgicon" src="icons/icon-192.png" alt="">${body}
+    ${go ? '<button class="btn go wide" type="button" data-hg="go">' + esc(go.text) + '</button>' : ''}
+    <button class="hglater" type="button" data-hg="later">Not now</button></div>${arrow ? `<div class="hgarrow">${HG_ICON.arrow}</div>` : ''}`;
+  o.addEventListener('click', e => {
+    const b = e.target.closest('[data-hg]'); if (!b) return;
+    later(); closeHomeGuide();
+    if (b.dataset.hg === 'go' && go) go.act();
+  });
+  document.body.append(o);
+  $('[data-hg]', o).focus({ preventScroll: true });
+}
+function homeNudge() {
+  if (onHomeScreen() || $('#homeGuide') || $('#popup') || $('#arrival') || $('#dpop') || $('#namePrompt') || $('#mapsChoice') || state.plan.drive) return;
+  if (state.tab === 'add' && addFormStarted()) return; // not once they've started filling in Add my lights
+  if (!svc.isIPhone() && !svc.isAndroid()) return; // computers: nothing to add
+  try { if (Date.now() - Number(localStorage.getItem(NUDGE_KEY) || 0) < NUDGE_DAYS * 864e5) return; } catch (e) { /* private mode: ask */ }
+  showHomeGuide();
 }
 
 // A white card with a round icon and a heading (the spec's content card)
@@ -2309,7 +2338,7 @@ async function start() {
     try { state.swReg = await navigator.serviceWorker.register('sw.js'); } catch (e) { /* preview pages can't use one */ }
   }
   startUpdateChecks();
-  setTimeout(homeNudge, 2500); // after the app has settled
+  setTimeout(homeNudge, 700); // straight away, once the app is on screen behind it
 }
 
 /* ---------- Updates: phones keep home-screen apps paused in the background, so they'd keep running an old
@@ -2326,15 +2355,18 @@ async function latestVersion() {
     return ((await r.text()).match(/const VERSION = '([^']+)'/) || [])[1] || null;
   } catch (e) { return null; } // no signal: try again later
 }
+// Has anything been entered on the Add my lights form yet?
+function addFormStarted() {
+  const f = $('#view-add #addForm'); if (!f) return false;
+  return !!($('.picked', f) || $('#notes', f)?.value || $('#linkUrl', f)?.value || $('#ownFirst', f)?.value || $('#ownLast', f)?.value
+    || $$('[aria-checked="true"], [aria-pressed="true"]', f).some(b => !b.matches('[data-view="drive"]')));
+}
 function safeToUpdate() {
   const P = state.plan;
   if (P.drive || ['results', 'route', 'drive'].includes(P.step)) return false;
-  if ($('#popup') || $('#arrival') || $('#dpop') || $('#namePrompt') || $('#mapsChoice')) return false;
+  if ($('#popup') || $('#arrival') || $('#dpop') || $('#namePrompt') || $('#mapsChoice') || $('#homeGuide')) return false;
   if (state.adminEditing || state.add.editing) return false;
-  const f = state.tab === 'add' ? $('#view-add #addForm') : null;
-  if (f) { // filling in Add my lights: only if nothing's been entered yet
-    if ($('.picked', f) || $('#notes', f)?.value || $('#linkUrl', f)?.value || $('#ownFirst', f)?.value || $('#ownLast', f)?.value || $$('[aria-checked="true"], [aria-pressed="true"]', f).some(b => !b.matches('[data-view="drive"]'))) return false;
-  }
+  if (state.tab === 'add' && addFormStarted()) return false; // filling in Add my lights: only if nothing's been entered yet
   return true;
 }
 const session = {
