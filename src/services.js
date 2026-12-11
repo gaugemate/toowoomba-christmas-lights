@@ -152,6 +152,8 @@ export async function roadSteps(from, to) {
     const data = await getJSON(`${CONFIG.osrm}/route/v1/driving/${coordList([from, to])}?overview=full&geometries=geojson&steps=true`, 10000);
     if (data.code !== 'Ok' || !data.routes.length) throw new Error(data.code);
     const r = data.routes[0];
+    // The street list is fetched alongside; if it's still on its way, give it a moment (never more than 1.5 s)
+    if (!streetList) await Promise.race([loadStreets(), new Promise(ok => setTimeout(ok, 1500))]);
     const steps = r.legs[0].steps.map(s => ({
       type: s.maneuver.type, modifier: s.maneuver.modifier, exit: s.maneuver.exit, name: fixStreetName(s.name || ''),
       location: [s.maneuver.location[1], s.maneuver.location[0]]
