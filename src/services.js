@@ -82,6 +82,69 @@ export async function roadLine(points) {
   }
 }
 
+// ---------- Street names spelt the official way ----------
+// The road service's map sometimes has a street name a letter or two out ("Greenwittle Street" for Greenwattle
+// Street). The official list of Toowoomba region street names (G-NAF, built by tools/build-addresses.py) is
+// fetched once at the start of a drive; directions never wait for it. Until it's here, names are left as they are.
+let streetList = null, streetsAsked = null;
+const fixedNames = new Map();
+export function loadStreets() {
+  if (!streetsAsked) {
+    streetsAsked = fetch('data/addresses/streets.json').then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(names => {
+        const exact = new Set(), bySuffix = new Map();
+        for (const n of names) {
+          const lower = n.toLowerCase(), cut = lower.lastIndexOf(' ');
+          exact.add(lower);
+          if (cut < 1) continue;
+          const suffix = lower.slice(cut + 1);
+          if (!bySuffix.has(suffix)) bySuffix.set(suffix, []);
+          bySuffix.get(suffix).push([lower.slice(0, cut), n]);
+        }
+        streetList = { exact, bySuffix };
+      })
+      .catch(e => { streetsAsked = null; console.warn('No street list', e); });
+  }
+  return streetsAsked;
+}
+function editDistance(a, b, most) {
+  if (Math.abs(a.length - b.length) > most) return most + 1;
+  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    let low = i;
+    for (let j = 1; j <= b.length; j++) {
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (cur[j] < low) low = cur[j];
+    }
+    if (low > most) return most + 1;
+    prev = cur;
+  }
+  return prev[b.length];
+}
+// "Greenwittle Street" → "Greenwattle Street". Only the same kind of road (Street, Road…), only a letter or two out
+// (one for names of 5 to 8 letters, two from 9; short names are never changed), and only when exactly one
+// official street is that close. Anything else is left exactly as it was.
+export function fixStreetName(name) {
+  if (!streetList || !name) return name;
+  const lower = name.toLowerCase().trim();
+  if (streetList.exact.has(lower)) return name;
+  if (fixedNames.has(lower)) return fixedNames.get(lower) || name;
+  let found = null;
+  const cut = lower.lastIndexOf(' ');
+  if (cut > 0) {
+    const base = lower.slice(0, cut), most = base.length >= 9 ? 2 : base.length >= 5 ? 1 : 0;
+    let bestD = most + 1, ties = 0;
+    if (most) for (const [b, real] of streetList.bySuffix.get(lower.slice(cut + 1)) || []) {
+      const d = editDistance(base, b, most);
+      if (d < bestD) { bestD = d; found = real; ties = 1; } else if (d === bestD) ties++;
+    }
+    if (ties !== 1) found = null;
+  }
+  fixedNames.set(lower, found);
+  return found || name;
+}
+
 // Opening the phone's own maps app for turn-by-turn directions
 // Turn-by-turn steps from where you are to one display. Returns null if the road service doesn't answer.
 export async function roadSteps(from, to) {
@@ -90,7 +153,7 @@ export async function roadSteps(from, to) {
     if (data.code !== 'Ok' || !data.routes.length) throw new Error(data.code);
     const r = data.routes[0];
     const steps = r.legs[0].steps.map(s => ({
-      type: s.maneuver.type, modifier: s.maneuver.modifier, exit: s.maneuver.exit, name: s.name || '',
+      type: s.maneuver.type, modifier: s.maneuver.modifier, exit: s.maneuver.exit, name: fixStreetName(s.name || ''),
       location: [s.maneuver.location[1], s.maneuver.location[0]]
     }));
     return { steps, line: r.geometry.coordinates.map(([lng, lat]) => [lat, lng]), metres: r.distance, seconds: r.duration };

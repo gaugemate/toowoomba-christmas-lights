@@ -82,6 +82,10 @@ def main(folder):
     for letter, streets in chunks.items():
         with open(os.path.join(OUT, f'{letter}.json'), 'w') as f:
             json.dump({'base': [BASE_LAT, BASE_LNG], 'streets': streets}, f, separators=(',', ':'))
+    # Every street name once, for the drive: it puts right a street name the road service has misspelt
+    names = sorted({st[0] for streets in chunks.values() for st in streets})
+    with open(os.path.join(OUT, 'streets.json'), 'w') as f:
+        json.dump(names, f, separators=(',', ':'))
     with open(os.path.join(OUT, 'index.json'), 'w') as f:
         json.dump({'source': 'G-NAF © Geoscape Australia, licensed by the Commonwealth of Australia under CC BY 4.0',
                    'region': [WEST, SOUTH, EAST, NORTH], 'letters': sorted(chunks), 'addresses': total}, f, indent=1)

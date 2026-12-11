@@ -14,7 +14,7 @@ const nameFields = (first = '', last = '') => `
 const addrKey = v => String(v || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 const sameAddress = (d, place) => addrKey(d.address) === addrKey(place.title)
   && (!d.suburb || !place.suburb || addrKey(d.suburb) === addrKey(place.suburb));
-import { Guide, fmtDist, metres, bearingWords, bearingDeg } from './guide.js';
+import { Guide, fmtDist, metres, bearingWords, bearingDeg, routeBearingAt, angleBetween } from './guide.js';
 import { APP_VERSION } from './version.js';
 
 const L = window.L;
@@ -880,6 +880,7 @@ const driveTarget = () => {
 function startDrive() {
   const P = state.plan;
   P.driveAt = 0; P.step = 'drive';
+  svc.loadStreets(); // the official street names, to put right any the road service has misspelt
   P.drive = { voice: true, pos: null, acc: 99, guide: null, loading: false, arrived: false, manual: false, lastReroute: 0, watch: null, fixes: 0, skipped: 0 };
   headToNext("Let's go! I'll talk you through each turn. ", false);
   keepAwake(true);
@@ -921,6 +922,7 @@ async function loadLeg(reroute = false) {
   D.loading = false;
   if (res) { D.guide = new Guide({ steps: res.steps, line: res.line, dest: [t.d.lat, t.d.lng] }); D.line = res.line; D.noRoute = false; }
   else { D.guide = null; D.line = null; D.noRoute = true; }
+  D.uturn = false; D.uturnChecked = false;
   drawGuideMap(true);
   updateGuide();
 }
@@ -939,12 +941,15 @@ function updateGuide() {
   if (D.loading && !D.guide) return; // still checking the next stop, or getting directions
   let toDest;
   if (D.guide) {
-    const g = D.guide.update(D.pos, D.acc);
+    checkUturn();
+    const g = D.guide.update(D.pos, D.acc, D.uturn);
     toDest = g.toDest;
     if (g.offRoute && Date.now() - D.lastReroute > 15000) {
       D.lastReroute = Date.now(); speak('Finding a new way'); loadLeg(true); return;
     }
-    if (!D.arrived) {
+    if (!D.arrived && D.uturn) {
+      setInstr('uturn', '', '', 'Turn around when it’s safe', true);
+    } else if (!D.arrived) {
       const d = fmtDist(g.toTurn);
       setInstr(g.arrow, g.step.type === 'arrive' ? fmtDist(g.toDest).n : d.n, g.step.type === 'arrive' ? fmtDist(g.toDest).u : d.u,
         g.step.type === 'arrive' ? (t.kind === 'home' ? 'The start is ahead' : `Stop ${P.driveAt + 1} is ahead${g.step.name ? ' on ' + g.step.name : ''}`) : g.text, g.toTurn < 120);
@@ -1004,13 +1009,33 @@ function sizeGuideMap() {
   map.invalidateSize({ pan: false });
   const D = state.plan.drive; if (D && D.pos) map.setView(D.pos, map.getZoom(), { animate: false });
 }
+// The new directions start behind the car (the next stop is back the way it came): say to turn around first.
+// Only once we know which way the car is really pointing (from driving, not guessed), and only near the start
+// of the route; the normal directions carry on once the car faces along the route.
+function checkUturn() {
+  const D = state.plan.drive;
+  if (!D || !D.line || !D.pos || D.hd == null || !D.hdReal) return;
+  const along = routeBearingAt(D.line, D.pos);
+  if (along == null) return;
+  if (D.uturn) {
+    if (angleBetween(D.hd, along) < 60) { // turned around: on with the directions, starting with the next turn again
+      D.uturn = false;
+      if (D.guide) D.guide.said.delete(D.guide.next + 'far');
+    }
+    return;
+  }
+  if (D.uturnChecked) return;
+  D.uturnChecked = true;
+  if (metres(D.pos, D.line[0]) > 80) return;
+  if (angleBetween(D.hd, along) > 120) { D.uturn = true; speak('Turn around when it’s safe'); }
+}
 // Which way the car is heading, from the phone's GPS (or from where it's moved, if the phone doesn't say)
 function headingFrom(p) {
   const D = state.plan.drive; if (!D) return;
   const here = [p.coords.latitude, p.coords.longitude], gps = p.coords.heading, speed = p.coords.speed;
-  if (gps != null && !Number.isNaN(gps) && speed != null && speed > 1.5) { D.hd = gps; D.hdFrom = here; return; }
+  if (gps != null && !Number.isNaN(gps) && speed != null && speed > 1.5) { D.hd = gps; D.hdFrom = here; D.hdReal = true; return; }
   if (!D.hdFrom) { D.hdFrom = here; return; }
-  if (metres(D.hdFrom, here) >= 12) { D.hd = bearingDeg(D.hdFrom, here); D.hdFrom = here; }
+  if (metres(D.hdFrom, here) >= 12) { D.hd = bearingDeg(D.hdFrom, here); D.hdFrom = here; D.hdReal = true; }
 }
 function turnGuideMap(now = false) {
   const D = state.plan.drive, el = $('#guideMap'), frame = $('#guideFrame');

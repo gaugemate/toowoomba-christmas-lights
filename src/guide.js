@@ -82,7 +82,8 @@ export class Guide {
     this.offCount = 0; this.arrived = false;
   }
 
-  update(pos, accuracy = 10) {
+  // quiet: say nothing yet (and keep the prompts for later), e.g. while we're telling them to turn around
+  update(pos, accuracy = 10, quiet = false) {
     const out = { speak: null, arrivedNow: false, offRoute: false };
     const toDest = metres(pos, this.dest);
     // Arrival: close to the display itself, whatever the turns say
@@ -106,13 +107,25 @@ export class Guide {
 
     // Spoken prompts: once early ("In 400 metres, turn left onto Bob Street"), once close ("Turn left onto Bob Street")
     const text = instruction(step);
-    if (step.type !== 'arrive') {
+    if (step.type !== 'arrive' && !quiet) {
       if (toTurn > 160 && !this.said.has(this.next + 'far')) { this.said.add(this.next + 'far'); out.speak = `In ${distWords(toTurn)}, ${text.charAt(0).toLowerCase()}${text.slice(1)}`; }
       else if (toTurn <= 90 && !this.said.has(this.next + 'near')) { this.said.add(this.next + 'near'); this.said.add(this.next + 'far'); out.speak = text; }
     }
     return { ...out, step, stepIndex: this.next, text, arrow: arrowFor(step), toTurn, toDest };
   }
 }
+
+// Which way the route runs where the car is: from the nearest point on it to a point a little further along
+export function routeBearingAt(line, pos, ahead = 25) {
+  if (!line || line.length < 2) return null;
+  let best = 0, bestD = Infinity;
+  for (let i = 0; i < line.length; i++) { const d = metres(pos, line[i]); if (d < bestD) { bestD = d; best = i; } }
+  if (best === line.length - 1) best--;
+  const from = line[best], to = line.slice(best + 1).find(p => metres(from, p) > ahead) || line[line.length - 1];
+  return metres(from, to) < 3 ? null : bearingDeg(from, to);
+}
+// How far apart two compass directions are (0–180 degrees)
+export const angleBetween = (a, b) => Math.abs((((a - b) % 360) + 540) % 360 - 180);
 
 // Used when the road service doesn't answer: just point the way
 // Compass direction from one point to another, in degrees (0 = north, 90 = east)
