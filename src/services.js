@@ -158,6 +158,7 @@ export async function roadSteps(from, to) {
       type: s.maneuver.type, modifier: s.maneuver.modifier, exit: s.maneuver.exit, name: fixStreetName(s.name || ''),
       location: [s.maneuver.location[1], s.maneuver.location[0]]
     }));
+    if (steps.length < 2) throw new Error('no turns'); // never seen, but the guide needs at least a start and an end
     return { steps, line: r.geometry.coordinates.map(([lng, lat]) => [lat, lng]), metres: r.distance, seconds: r.duration };
   } catch (e) {
     console.warn('No turn-by-turn steps', e);

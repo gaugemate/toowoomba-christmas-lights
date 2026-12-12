@@ -405,6 +405,12 @@ function pickedHTML(p, change = 'Change') {
   return `<div class="picked">${ICON.pin}<div><b>${esc(p.title)}</b><small>${esc(p.line2 || '')}</small></div><button type="button" data-act="change">${change}</button></div>`;
 }
 
+// The ☾ Night / ☀︎ Day button (drive screen): see src/theme.js
+const nightBtn = () => (window.tclTheme ? `<button class="nightbtn" type="button" id="nightBtn">${window.tclTheme.isNight() ? '☀︎ Day' : '☾ Night'}</button>` : '');
+document.addEventListener('click', e => {
+  const b = e.target.closest('#nightBtn'); if (!b || !window.tclTheme) return;
+  window.tclTheme.toggle(); b.textContent = window.tclTheme.isNight() ? '☀︎ Day' : '☾ Night';
+});
 /* =================================================================== PLAN A DRIVE */
 // The displays in the suburbs picked (all of them for "Anywhere near me"), and whether one is left out as already seen
 const planArea = () => (state.plan.suburbs.size ? state.displays.filter(d => state.plan.suburbs.has(d.suburb)) : state.displays);
@@ -1197,7 +1203,7 @@ function renderDrive(v) {
   v.className = 'view drive';
   const title = t.kind === 'home' ? 'Back to the start' : `Stop ${k + 1} of ${r.stops.length}`;
   v.innerHTML = `
-    <div class="card-head"><span class="of">${title}</span><button class="linkbtn" style="color:#fff" type="button" id="endDrive">End drive</button></div>
+    <div class="card-head"><span class="of">${title}</span>${nightBtn()}<button class="linkbtn" style="color:#fff" type="button" id="endDrive">End drive</button></div>
     <div class="dots">${r.stops.map((_, i) => `<i class="${i < k ? 'done' : i === k ? 'now' : ''}"></i>`).join('')}</div>
     <div class="instr" id="instr" aria-live="polite"><div class="arrowbox" id="arrow">${arrowSVG('straight')}</div>
       <div class="instr-txt"><div class="dist" id="dist"></div><div class="what" id="what">${D.pos ? 'Getting directions…' : 'Finding where you are…'}</div></div></div>
@@ -1233,7 +1239,7 @@ function renderDriveManual(v) {
   const P = state.plan, r = P.routes[P.chosen], k = P.driveAt, t = driveTarget(), d = t.d;
   v.className = 'view drive';
   v.innerHTML = `
-    <div class="card-head"><span class="of">${t.kind === 'home' ? 'Back to the start' : `Stop ${k + 1} of ${r.stops.length}`}</span><button class="linkbtn" style="color:#fff" type="button" id="endDrive">End drive</button></div>
+    <div class="card-head"><span class="of">${t.kind === 'home' ? 'Back to the start' : `Stop ${k + 1} of ${r.stops.length}`}</span>${nightBtn()}<button class="linkbtn" style="color:#fff" type="button" id="endDrive">End drive</button></div>
     <div class="dots">${r.stops.map((_, i) => `<i class="${i < k ? 'done' : i === k ? 'now' : ''}"></i>`).join('')}</div>
     ${P.drive.denied ? '<p class="estimate">Location is turned off for this app, so it can\'t guide you or tell when you\'ve arrived. Your maps app will do the directions; come back and tap Next stop at each one.</p>' : ''}
     <div class="card"><p class="where">${esc(d.address)}</p>
@@ -1495,11 +1501,29 @@ const driveMins = m => Math.max(1, Math.round(m <= 3000 ? m / 400 : 7.5 + (m - 3
 
 const thumbHTML = d => (d.thumb ? `<img class="lthumb" src="${esc(d.thumb)}" alt="">` : `<span class="lthumb none">${ICON.picture}</span>`);
 
+// One suburb's displays with each street's together: the street with the biggest display first,
+// then down each street in house-number order ("4 Sprott St, 12 Sprott St, 30 Sprott St, then the next street")
+const ROAD_WORDS = { st: 'street', rd: 'road', ct: 'court', crt: 'court', cr: 'crescent', cres: 'crescent', ave: 'avenue', av: 'avenue',
+  dr: 'drive', pl: 'place', cl: 'close', tce: 'terrace', pde: 'parade', cct: 'circuit', ln: 'lane', hwy: 'highway', gr: 'grove', gve: 'grove' };
+function streetOf(address) {
+  const m = String(address || '').trim().match(/^(?:(?:unit|u|lot|shop)\s*)?([0-9]+[a-z]?(?:\s*[\/-]\s*[0-9]+[a-z]?)*)\s+(.+)$/i);
+  const rest = (m ? m[2] : String(address || '')).toLowerCase().replace(/[.,]/g, ' ').split(/\s+/).filter(Boolean).map(w => ROAD_WORDS[w] || w).join(' ');
+  const nums = m ? m[1].split(/[\/-]/).map(x => parseInt(x, 10)) : [];
+  return { street: rest, num: nums.length ? nums[nums.length > 1 && /\//.test(m[1]) ? 1 : 0] : Infinity };
+}
+function byStreet(list) {
+  const streets = new Map();
+  for (const d of list) { const k = streetOf(d.address).street; if (!streets.has(k)) streets.set(k, []); streets.get(k).push(d); }
+  const best = ds => Math.max(...ds.map(d => d.size || 0));
+  return [...streets.entries()]
+    .sort(([ka, a], [kb, b]) => best(b) - best(a) || b.length - a.length || ka.localeCompare(kb))
+    .flatMap(([, ds]) => ds.sort((a, b) => streetOf(a.address).num - streetOf(b.address).num || b.size - a.size));
+}
 function listHTML(list) {
   if (!list.length) return '<li class="bhead"><h3>No displays yet</h3></li>';
   const by = new Map(); // no photos in this list: the photo shows on the display's card
   for (const d of list) { if (!by.has(d.suburb)) by.set(d.suburb, []); by.get(d.suburb).push(d); }
-  return [...by.keys()].sort().map(s => `<li class="bhead"><h3>${esc(s)}</h3><span>${by.get(s).length} display${by.get(s).length > 1 ? 's' : ''}</span></li>` + by.get(s).sort((a, b) => b.size - a.size).map(d => {
+  return [...by.keys()].sort().map(s => `<li class="bhead"><h3>${esc(s)}</h3><span>${by.get(s).length} display${by.get(s).length > 1 ? 's' : ''}</span></li>` + byStreet(by.get(s)).map(d => {
     const st = listStatus(d);
     return `<li><button class="brow" type="button" data-id="${esc(d.id)}"><span class="kdot ${st.on ? 'on' : 'off'}" aria-hidden="true"></span><span><b>${esc(d.address)}</b><small>${esc(st.text)} · ${sizeName(d.size)}</small></span>${seen.has(d.id) ? `<span class="seentick" aria-label="Seen">${ICON.tick}</span>` : `<span class="stars">${stars(d.size)}</span>`}</button></li>`;
   }).join('')).join('');

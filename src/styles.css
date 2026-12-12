@@ -540,3 +540,38 @@ img.dphoto, img.minipic{transition:filter .35s ease}
 @keyframes hgbob{50%{transform:translateY(10px)}}
 @media (prefers-reduced-motion:reduce){#homeGuide .hgarrow{animation:none}}
 .seenskip{margin-top:12px;align-items:center}
+
+/* ---------- Night screen (html.night, set by src/theme.js): dark and dim for the car at night ---------- */
+html.night{
+  --page:#08120d; --surface:#151d18; --white:#c9d3cc; --ink:#d6ded8; --muted:#8e9b93; --text-primary:#d6ded8; --text-secondary:#8e9b93;
+  --border:#2a3530; --border-dark:#36433c; --edge:#36433c; --line:#2a3530; --green-light:#1d2e24; --pine-soft:#1d2e24;
+  --on-page:#c9d3cc; --on-page-2:#9fb3a6; --green-primary:#7cc493; --green-dark:#9fd3ae; --pine:#7cc493;
+  --gold-primary:#c99a14; --gold:#c99a14; --gold-light:#8a6d12; --gold-deep:#d9b24a;
+  --shadow-card:none; --shadow-button:none; --red-soft:#3a1d1d; --good:#7cc493;
+  color-scheme:dark;
+}
+html.night body{background:var(--page);color:var(--on-page)}
+html.night .app-logo{filter:brightness(.7)}
+html.night .instr{border-color:var(--surface)}
+html.night .instr.soon{background:#262410;border-color:#8a6d12}
+html.night .instr .dist{color:#9fd3ae}
+html.night .btn.primary{background:#1f5136;border-color:#1f5136;color:#e3ebe5}
+html.night .btn.go{background:#b38c12;border-color:#b38c12;color:#111}
+html.night .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.75) contrast(.9) saturate(.6)}
+html.night .leaflet-container{background:#1a1f1c}
+html.night .leaflet-control-attribution{background:rgba(10,18,13,.75)!important;color:#7d8a82!important}
+html.night .leaflet-control-attribution a{color:#8fb3c9!important}
+html.night .leaflet-bar a{background:#1c2520!important;color:#cfd8d2!important;border-color:#2a3530!important}
+html.night .leaflet-popup-content-wrapper, html.night .leaflet-popup-tip{background:#151d18;color:#d6ded8}
+html.night .guidecompass, html.night .tilenote, html.night #homeGuide .hgcard{background:#151d18}
+html.night .adminrow.open, html.night .list .group{background:#1b241f}
+html.night .pinwarn, html.night .tag.gold, html.night .demo-note, html.night .estimate{background:#2c2610;color:#e5d39a}
+html.night .dots i.now, html.night .wizdots i.now{background:#c9d3cc}
+html.night #endDrive{color:#c9d3cc!important}
+html.night nav.tabs{background:#0d1a13;border-top-color:#1f2e26}
+html.night nav.tabs button{color:#c9d3cc}
+html.night .arrowbox{background:#1f5136;color:#d6ded8}
+html.night .dpop-close{background:#222c26}
+html.night .chip[aria-pressed="true"], html.night .seg button[aria-pressed="true"], html.night .seenbtn[aria-pressed="true"], html.night .fullmap{background:#1f5136;border-color:#1f5136;color:#e3ebe5}
+/* The ☾ Night / ☀︎ Day button on the drive screen */
+.nightbtn{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 14px;border-radius:var(--radius-pill);border:1.5px solid rgba(255,255,255,.45);background:transparent;color:inherit;font:inherit;font-weight:700;font-size:15px;margin-left:auto;margin-right:12px;cursor:pointer}
