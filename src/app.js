@@ -197,7 +197,7 @@ const state = {
   store: null,
   displays: [],
   tab: 'plan',
-  plan: { start: null, suburbs: new Set(), minutes: 120, back: true, step: 'form', routes: null, chosen: 0, lines: [], driveAt: 0 },
+  plan: { start: null, suburbs: new Set(), minutes: 120, back: true, skipSeen: true, step: 'form', routes: null, chosen: 0, lines: [], driveAt: 0 },
   add: { done: false, editing: null },
   adminOpen: new Set(), // displays opened on the Admin page's list (kept open when the list refreshes)
   maps: {}
@@ -406,6 +406,10 @@ function pickedHTML(p, change = 'Change') {
 }
 
 /* =================================================================== PLAN A DRIVE */
+// The displays in the suburbs picked (all of them for "Anywhere near me"), and whether one is left out as already seen
+const planArea = () => (state.plan.suburbs.size ? state.displays.filter(d => state.plan.suburbs.has(d.suburb)) : state.displays);
+const notSeen = d => !state.plan.skipSeen || !seen.has(d.id);
+const ALL_SEEN = "You've seen all of these. Untick “I've already seen” above to go again.";
 function renderPlan() {
   const v = $('#view-plan'), P = state.plan;
   v.className = 'view';
@@ -429,6 +433,7 @@ function renderPlan() {
         ${subs.map(([s, n], i) => `<button class="chip${i >= 8 ? ' extra' : ''}" type="button" data-sub="${esc(s)}" aria-pressed="${P.suburbs.has(s)}">${esc(s)} <small>${n}</small></button>`).join('')}
       </div>
       ${subs.length > 8 ? '<button class="linkbtn" type="button" id="moreSubs">Show all suburbs</button>' : ''}
+      <div id="seenSkip"></div>
     </div>
     <div class="card">
       ${cardHead(ICON.clock, 'How long have you got?')}
@@ -470,8 +475,15 @@ function renderPlan() {
     const s = b.dataset.sub;
     if (!s) P.suburbs.clear(); else if (P.suburbs.has(s)) P.suburbs.delete(s); else P.suburbs.add(s);
     $$('[data-sub]', v).forEach(c => c.setAttribute('aria-pressed', c.dataset.sub ? P.suburbs.has(c.dataset.sub) : P.suburbs.size === 0));
-    drawHint();
+    drawSeenSkip(); drawHint();
   };
+  // "Skip the 4 I've already seen": only when some displays in the area have been ticked "Seen it"
+  const drawSeenSkip = () => {
+    const box = $('#seenSkip', v), n = planArea().filter(d => seen.has(d.id)).length;
+    box.innerHTML = n ? `<label class="check seenskip"><input type="checkbox" id="skipSeen" ${P.skipSeen ? 'checked' : ''}><span>Skip the ${n === 1 ? 'one' : n} I've already seen</span></label>` : '';
+    const c = $('#skipSeen', box); if (c) c.onchange = () => { P.skipSeen = c.checked; drawHint(); };
+  };
+  drawSeenSkip();
   const more = $('#moreSubs', v);
   // An odd number of suburbs showing: centre the last one under the two columns
   const centreLast = () => {
@@ -493,13 +505,14 @@ function renderPlan() {
   drawHint = () => {
     const box = $('#allHint', v);
     if (!P.suburbs.size) { box.hidden = true; return; }
-    const pool = (preSeason() ? state.displays.filter(d => !offTonight(d)) : state.displays.filter(onTonight)).filter(d => P.suburbs.has(d.suburb));
-    if (!pool.length) { box.hidden = false; box.innerHTML = 'No displays are on tonight in the suburbs you picked.'; return; }
+    const lit = (preSeason() ? state.displays.filter(d => !offTonight(d)) : state.displays.filter(onTonight)).filter(d => P.suburbs.has(d.suburb));
+    const pool = lit.filter(notSeen);
+    if (!pool.length) { box.hidden = false; box.innerHTML = lit.length ? ALL_SEEN : 'No displays are on tonight in the suburbs you picked.'; return; }
     const t = tourMinutes({ start: P.start, displays: pool, returnToStart: P.back, slow: CONFIG.slowDriving });
     const need = Math.ceil(t.minutes / 15) * 15;
     const music = pool.filter(hasMusic).length;
     const where = suburbsLabel(P.suburbs);
-    const what = pool.length === 1 ? 'the 1 display' : `all ${pool.length} displays`;
+    const what = (pool.length === 1 ? 'the 1 display' : `all ${pool.length} displays`) + (pool.length < lit.length ? " you haven't seen" : '');
     box.hidden = false;
     box.innerHTML = `To see ${what} in ${esc(where)} takes about <b>${fmtDurText(need)}</b>` +
       `${P.start ? (P.back ? ', there and back' : ' from your start') : ''}.` +
@@ -546,6 +559,8 @@ function beforeYouGo(r, { stops = true } = {}) {
   const off = P.leftOut?.off.length || 0, closed = P.leftOut?.closed.length || 0;
   if (off) out.push(`${n(off, '1 display has', '# displays have')} been switched off tonight by ${n(off, 'its owner', 'their owners')} (bad weather, or a problem with the lights), so we've left ${n(off, 'it', 'them')} out.`);
   if (closed) out.push(`${n(closed, '1 display has', '# displays have')} already switched off for the night, so we've left ${n(closed, 'it', 'them')} out.`);
+  const seenOut = P.leftOut?.seen || 0;
+  if (seenOut) out.push(`We've left out the ${n(seenOut, 'one', '#')} you've already seen.`);
   if (!out.length) return '';
   return `<div class="card byg"><h2>Before you go</h2><ul>${out.map(x => `<li>${x}</li>`).join('')}</ul></div>`;
 }
@@ -583,15 +598,18 @@ async function findDrives() {
   if (!state.displays.length) { status.className = 'status err'; status.innerHTML = 'No displays are on the map yet. Got lights? <a href="#add">Be the first to add yours</a>.'; return; }
   // Fresh details first if ours are a few minutes old (someone may have switched their lights off since)
   if (Date.now() - (state.loadedAt || 0) > 3 * 60000) { status.className = 'status'; status.textContent = 'Checking which lights are on…'; await loadDisplays(); }
-  const area = P.suburbs.size ? state.displays.filter(d => P.suburbs.has(d.suburb)) : state.displays;
+  const area = planArea();
   const lc = leaveClock(), useHours = !daytime(lc);
   // Left out, so we can say why: switched off tonight, or already off for the night by the time you leave
   const closed = d => { const h = parseHours(d.hours); return useHours && h && h.off - nightMinutes(lc) < LAST_CALL; };
   P.leftOut = { off: area.filter(d => litTonight(d) && offTonight(d)), closed: area.filter(d => onTonight(d) && closed(d)) };
-  let pool = (preSeason() ? area.filter(d => !offTonight(d)) : area.filter(onTonight)).filter(d => !closed(d));
+  const lit = (preSeason() ? area.filter(d => !offTonight(d)) : area.filter(onTonight)).filter(d => !closed(d));
+  const pool = lit.filter(notSeen);
+  P.leftOut.seen = pool.length < lit.length ? shortlist(P.start, lit, P.minutes).filter(d => seen.has(d.id)).length : 0; // only ones close enough to have been in the drive
   const list = shortlist(P.start, pool, P.minutes);
   if (!list.length) {
     status.className = 'status err';
+    if (!pool.length && lit.length) { status.textContent = ALL_SEEN; return; }
     if (!pool.length && (P.leftOut.off.length || P.leftOut.closed.length)) { status.textContent = 'All the displays there are switched off for tonight. Try other suburbs.'; return; }
     status.textContent = P.suburbs.size ? 'No displays in those suburbs fit that time. Add more time or pick other suburbs.' : 'No displays are close enough for that time. Try adding more time.';
     return;

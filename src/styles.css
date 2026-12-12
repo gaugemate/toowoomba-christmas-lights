@@ -539,3 +539,4 @@ img.dphoto, img.minipic{transition:filter .35s ease}
 #homeGuide .hgarrow svg{width:56px;height:56px}
 @keyframes hgbob{50%{transform:translateY(10px)}}
 @media (prefers-reduced-motion:reduce){#homeGuide .hgarrow{animation:none}}
+.seenskip{margin-top:12px;align-items:center}
