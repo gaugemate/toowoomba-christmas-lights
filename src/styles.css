@@ -578,3 +578,8 @@ html.night .chip[aria-pressed="true"], html.night .seg button[aria-pressed="true
 /* Plan a drive: where to finish (back here / anywhere / somewhere else, with its address box) */
 .finlabel{font-weight:700;font-size:1rem;margin:14px 0 6px;color:var(--ink)}
 .endbox{margin-top:10px}
+/* Plan a drive: the title on the left, the Night / Day switch on the right */
+.page-heading.withswitch{display:flex;align-items:center;justify-content:space-between;gap:10px;text-align:left}
+.page-heading.withswitch h1{margin:0;min-width:0}
+.page-heading.withswitch .nightbtn{margin:0;flex:none}
+@media (max-width:370px){.page-heading.withswitch h1{font-size:26px}}

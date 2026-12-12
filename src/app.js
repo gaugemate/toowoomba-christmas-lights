@@ -432,7 +432,7 @@ function renderPlan() {
 
   const subs = suburbsWithCounts();
   v.innerHTML = `
-    <div class="page-heading"><h1>Plan A Lights Drive</h1></div>
+    <div class="page-heading withswitch"><h1>Plan A Lights Drive</h1>${nightBtn()}</div>
     <div class="card">
       ${cardHead(ICON.pinLine, 'Where are you starting?')}
       <div id="startBox"></div>
