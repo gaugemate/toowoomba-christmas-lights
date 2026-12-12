@@ -197,7 +197,7 @@ const state = {
   store: null,
   displays: [],
   tab: 'plan',
-  plan: { start: null, suburbs: new Set(), minutes: 120, back: true, skipSeen: true, step: 'form', routes: null, chosen: 0, lines: [], driveAt: 0 },
+  plan: { start: null, suburbs: new Set(), minutes: 120, back: true, fin: 'back', end: savedEnd(), skipSeen: true, step: 'form', routes: null, chosen: 0, lines: [], driveAt: 0 },
   add: { done: false, editing: null },
   adminOpen: new Set(), // displays opened on the Admin page's list (kept open when the list refreshes)
   maps: {}
@@ -216,6 +216,8 @@ const sizeName = n => (SIZES[n] || SIZES[2]).label;
 
 // Displays this phone has ticked "Seen it" (kept on this phone only, no sign-up)
 const SEEN_KEY = 'tcl.seen';
+function savedEnd() { try { return JSON.parse(localStorage.getItem('tcl.end') || 'null'); } catch (e) { return null; } }
+function saveEnd(p) { try { if (p) localStorage.setItem('tcl.end', JSON.stringify({ title: p.title, line2: p.line2 || '', suburb: p.suburb || '', lat: p.lat, lng: p.lng })); } catch (e) { /* private mode */ } }
 const seen = new Set((() => { try { return JSON.parse(localStorage.getItem(SEEN_KEY) || '[]'); } catch (e) { return []; } })());
 function setSeen(id, yes) {
   yes ? seen.add(id) : seen.delete(id);
@@ -405,6 +407,10 @@ function pickedHTML(p, change = 'Change') {
   return `<div class="picked">${ICON.pin}<div><b>${esc(p.title)}</b><small>${esc(p.line2 || '')}</small></div><button type="button" data-act="change">${change}</button></div>`;
 }
 
+// Where the drive finishes: back at the start, anywhere (no last leg), or a place they type (e.g. home).
+// The place is remembered on this phone for next time.
+const finishAt = () => { const P = state.plan; return P.back ? P.start : P.fin === 'place' ? P.end : null; };
+const isFinishPlace = () => state.plan.fin === 'place' && !!state.plan.end;
 // The ☾ Night / ☀︎ Day button (drive screen): see src/theme.js
 const nightBtn = () => (window.tclTheme ? `<button class="nightbtn" type="button" id="nightBtn">${window.tclTheme.isNight() ? '☀︎ Day' : '☾ Night'}</button>` : '');
 document.addEventListener('click', e => {
@@ -451,10 +457,13 @@ function renderPlan() {
       <div class="field leaving"><label for="leaveAt">Leaving</label><select id="leaveAt">${leaveOptions()}</select></div>
       <p class="endtime" id="endTime"></p>
       <div class="allhint" id="allHint" role="status" hidden></div>
-      <div class="seg" role="group" aria-label="Where to finish">
-        <button type="button" data-back="1" aria-pressed="${P.back}">Finish back here</button>
-        <button type="button" data-back="0" aria-pressed="${!P.back}">Finish anywhere</button>
+      <div class="finlabel" id="finLabel">Finish</div>
+      <div class="seg" role="group" aria-labelledby="finLabel">
+        <button type="button" data-fin="back" aria-pressed="${P.fin === 'back'}">Back here</button>
+        <button type="button" data-fin="any" aria-pressed="${P.fin === 'any'}">Anywhere</button>
+        <button type="button" data-fin="place" aria-pressed="${P.fin === 'place'}">Somewhere else</button>
       </div>
+      <div id="endBox" class="endbox"${P.fin === 'place' ? '' : ' hidden'}></div>
     </div>
     <button class="btn go wide" id="findBtn" type="button">${ICON.route}Plan my drive${ICON.arrow}</button>
     <p class="status" id="planStatus" role="status"></p>
@@ -503,7 +512,7 @@ function renderPlan() {
   const drawTime = () => {
     const h = Math.floor(P.minutes / 60), m = P.minutes % 60;
     $('#bigTime', v).innerHTML = (h ? `<span class="big">${h}</span><span class="u">h</span>` : '') + (m || !h ? `<span class="big">${h ? pad(m) : m}</span><span class="u">min</span>` : '');
-    $('#endTime', v).innerHTML = `${P.back ? 'Back where you started' : 'Finished'} by about <b>${clock(P.minutes)}</b> if you leave ${leaveWords()}`;
+    $('#endTime', v).innerHTML = `${P.back ? 'Back where you started' : isFinishPlace() ? `At ${esc(P.end.title)}` : 'Finished'} by about <b>${clock(P.minutes)}</b> if you leave ${leaveWords()}`;
     $('#less', v).disabled = P.minutes <= 30; $('#more', v).disabled = P.minutes >= MAX_MIN;
     drawHint();
   };
@@ -514,14 +523,14 @@ function renderPlan() {
     const lit = (preSeason() ? state.displays.filter(d => !offTonight(d)) : state.displays.filter(onTonight)).filter(d => P.suburbs.has(d.suburb));
     const pool = lit.filter(notSeen);
     if (!pool.length) { box.hidden = false; box.innerHTML = lit.length ? ALL_SEEN : 'No displays are on tonight in the suburbs you picked.'; return; }
-    const t = tourMinutes({ start: P.start, displays: pool, returnToStart: P.back, slow: CONFIG.slowDriving });
+    const t = tourMinutes({ start: P.start, displays: pool, returnToStart: P.back, end: isFinishPlace() ? P.end : null, slow: CONFIG.slowDriving });
     const need = Math.ceil(t.minutes / 15) * 15;
     const music = pool.filter(hasMusic).length;
     const where = suburbsLabel(P.suburbs);
     const what = (pool.length === 1 ? 'the 1 display' : `all ${pool.length} displays`) + (pool.length < lit.length ? " you haven't seen" : '');
     box.hidden = false;
     box.innerHTML = `To see ${what} in ${esc(where)} takes about <b>${fmtDurText(need)}</b>` +
-      `${P.start ? (P.back ? ', there and back' : ' from your start') : ''}.` +
+      `${P.start ? (P.back ? ', there and back' : isFinishPlace() ? ', finishing at ' + esc(P.end.title) : ' from your start') : ''}.` +
       (music ? ` That allows ${MUSIC_VIEW_MIN} minutes at ${music === 1 ? 'the display' : `each of the ${music} displays`} with music or lights to music.` : '') +
       (need === P.minutes ? '' : need <= MAX_MIN ? ` <button class="linkbtn" type="button" id="useAll">Set ${fmtDurText(need)}</button>`
         : ` That's more than ${MAX_MIN / 60} hours, so your drive will pick the best ones.`);
@@ -530,7 +539,22 @@ function renderPlan() {
   };
   $('#less', v).onclick = () => { P.minutes = Math.max(30, P.minutes - 15); drawTime(); };
   $('#more', v).onclick = () => { P.minutes = Math.min(MAX_MIN, P.minutes + 15); drawTime(); };
-  $$('[data-back]', v).forEach(b => b.onclick = () => { P.back = b.dataset.back === '1'; $$('[data-back]', v).forEach(x => x.setAttribute('aria-pressed', x === b)); drawTime(); });
+  // Finish: back here / anywhere / somewhere else (type the address, e.g. home)
+  const endBox = $('#endBox', v);
+  const drawEnd = () => {
+    if (P.end) {
+      endBox.innerHTML = pickedHTML(P.end);
+      $('[data-act=change]', endBox).onclick = () => { P.end = null; drawEnd(); drawTime(); };
+    } else addressBox(endBox, { placeholder: 'Where will you finish? e.g. your home', onPick: p => { P.end = p; saveEnd(p); drawEnd(); drawTime(); $('#planStatus', v).textContent = ''; } });
+  };
+  if (P.fin === 'place') drawEnd();
+  $$('[data-fin]', v).forEach(b => b.onclick = () => {
+    P.fin = b.dataset.fin; P.back = P.fin === 'back';
+    $$('[data-fin]', v).forEach(x => x.setAttribute('aria-pressed', x === b));
+    endBox.hidden = P.fin !== 'place';
+    if (P.fin === 'place') { drawEnd(); if (!P.end) $('input', endBox)?.focus(); }
+    drawTime();
+  });
   drawTime();
 
   $('#leaveAt', v).onchange = e => { P.leave = e.target.value === '' ? null : +e.target.value; drawTime(); };
@@ -601,6 +625,7 @@ function useMyLocation(btn, status, done) {
 async function findDrives() {
   const P = state.plan, v = $('#view-plan'), status = $('#planStatus', v), btn = $('#findBtn', v);
   if (!P.start) { status.className = 'status err'; status.textContent = 'Choose where you are starting first.'; $('#startBox input', v)?.focus(); return; }
+  if (P.fin === 'place' && !P.end) { status.className = 'status err'; status.textContent = 'Choose where you will finish, or tap Back here or Anywhere.'; $('#endBox input', v)?.focus(); return; }
   if (!state.displays.length) { status.className = 'status err'; status.innerHTML = 'No displays are on the map yet. Got lights? <a href="#add">Be the first to add yours</a>.'; return; }
   // Fresh details first if ours are a few minutes old (someone may have switched their lights off since)
   if (Date.now() - (state.loadedAt || 0) > 3 * 60000) { status.className = 'status'; status.textContent = 'Checking which lights are on…'; await loadDisplays(); }
@@ -611,8 +636,9 @@ async function findDrives() {
   P.leftOut = { off: area.filter(d => litTonight(d) && offTonight(d)), closed: area.filter(d => onTonight(d) && closed(d)) };
   const lit = (preSeason() ? area.filter(d => !offTonight(d)) : area.filter(onTonight)).filter(d => !closed(d));
   const pool = lit.filter(notSeen);
-  P.leftOut.seen = pool.length < lit.length ? shortlist(P.start, lit, P.minutes).filter(d => seen.has(d.id)).length : 0; // only ones close enough to have been in the drive
-  const list = shortlist(P.start, pool, P.minutes);
+  const endPt = isFinishPlace() && !P.back ? P.end : null;
+  P.leftOut.seen = pool.length < lit.length ? shortlist(P.start, lit, P.minutes, 70, endPt).filter(d => seen.has(d.id)).length : 0; // only ones close enough to have been in the drive
+  const list = shortlist(P.start, pool, P.minutes, 70, endPt);
   if (!list.length) {
     status.className = 'status err';
     if (!pool.length && lit.length) { status.textContent = ALL_SEEN; return; }
@@ -621,8 +647,8 @@ async function findDrives() {
     return;
   }
   btn.disabled = true; status.className = 'status'; status.textContent = 'Working out the best drives…';
-  const matrix = await svc.roadMatrix([P.start, ...list]);
-  const routes = planRoutes({ displays: list, matrix, budgetMin: P.minutes, returnToStart: P.back, slow: CONFIG.slowDriving, leaveClock: useHours ? lc : null });
+  const matrix = await svc.roadMatrix([P.start, ...list, ...(endPt ? [endPt] : [])]);
+  const routes = planRoutes({ displays: list, matrix, budgetMin: P.minutes, returnToStart: P.back, endAtLast: !!endPt, slow: CONFIG.slowDriving, leaveClock: useHours ? lc : null });
   P.hoursUsed = useHours;
   btn.disabled = false; status.textContent = '';
   if (!routes.length) {
@@ -638,7 +664,7 @@ async function findDrives() {
   renderPlan(); scrollTop();
   // Road lines arrive a moment later and are drawn when ready
   routes.forEach((r, i) => {
-    const pts = [P.start, ...r.stops.map(s => s.display), ...(P.back ? [P.start] : [])];
+    const pts = [P.start, ...r.stops.map(s => s.display), ...(finishAt() ? [finishAt()] : [])];
     svc.roadLine(pts).then(res => { P.lines[i] = res.line; drawLines(); drawMinis(); });
   });
 }
@@ -654,13 +680,14 @@ function drawLines() {
   const show = P.step === 'route' ? [P.chosen] : P.routes.map((_, i) => i).sort((a, b) => (a === P.chosen) - (b === P.chosen));
   for (const i of show) {
     const r = P.routes[i];
-    const line = P.lines[i] || [...routePoints(r), ...(P.back ? [P.start] : [])].map(p => [p.lat, p.lng]);
+    const line = P.lines[i] || [...routePoints(r), ...(finishAt() ? [finishAt()] : [])].map(p => [p.lat, p.lng]);
     const on = i === P.chosen;
     L.polyline(line, { color: '#111', weight: on ? 9 : 6, opacity: on ? 0.55 : 0.25 }).addTo(g);
     L.polyline(line, { color: ROUTE_COLOURS[i], weight: on ? 6 : 4, opacity: on ? 1 : 0.6, dashArray: P.lines[i] ? null : '8 8' }).addTo(g);
     if (P.step === 'route' || on) r.stops.forEach((s, k) => L.marker([s.display.lat, s.display.lng], { icon: pinIcon('stop', 26, k + 1), zIndexOffset: 500 }).addTo(g));
   }
   L.marker([P.start.lat, P.start.lng], { icon: pinIcon('start', 34, 'Start'), zIndexOffset: 1000 }).addTo(g);
+  if (isFinishPlace() && !P.back) L.marker([P.end.lat, P.end.lng], { icon: pinIcon('start', 34, 'Finish'), zIndexOffset: 1000 }).addTo(g);
 }
 
 // Displays within ~10 m of each other (e.g. two houses both left at the middle of their street)
@@ -712,7 +739,7 @@ function coverageLine(r) {
   const missing = pool.length - r.count;
   let extra = '';
   if (P.suburbs.size) {
-    P.allMin ??= tourMinutes({ start: P.start, displays: pool, returnToStart: P.back, slow: CONFIG.slowDriving }).minutes;
+    P.allMin ??= tourMinutes({ start: P.start, displays: pool, returnToStart: P.back, end: isFinishPlace() ? P.end : null, slow: CONFIG.slowDriving }).minutes;
     const more = Math.max(15, Math.ceil((P.allMin - r.totalMin) / 15) * 15);
     extra = ` The other ${missing} need about another <b>${fmtDurText(more)}</b>.`;
   }
@@ -727,7 +754,7 @@ function renderResults(v) {
   v.innerHTML = `
     <button class="back" type="button" id="backForm">‹ Change start or time</button>
     <h1>${many ? 'Pick your drive' : 'Your drive'}</h1>
-    <p class="note">From ${esc(P.start.title)} · ${fmtDurText(P.minutes)} · ${P.back ? 'back to the start' : 'finish anywhere'}</p>
+    <p class="note">From ${esc(P.start.title)} · ${fmtDurText(P.minutes)} · ${P.back ? 'back to the start' : isFinishPlace() ? 'finish at ' + esc(P.end.title) : 'finish anywhere'}</p>
     <div class="card nextstep"><span aria-hidden="true">👇</span><p>${many
       ? `We've planned ${P.routes.length} drives for you. Tap <b>Choose this drive</b> on the one you like. You'll see the stops and the map next.`
       : `Here's the drive we've planned for you. Tap <b>Choose this drive</b> to see the stops and the map.`}</p></div>
@@ -765,19 +792,20 @@ function drawMinis() {
     const r = P.routes[i]; if (!r || !m._container?.isConnected) return;
     if (m._route) m._route.remove();
     const g = m._route = L.layerGroup().addTo(m);
-    const pts = [...routePoints(r), ...(P.back ? [P.start] : [])].map(p => [p.lat, p.lng]);
+    const pts = [...routePoints(r), ...(finishAt() ? [finishAt()] : [])].map(p => [p.lat, p.lng]);
     const line = P.lines[i] || pts;
     L.polyline(line, { color: '#111', weight: 7, opacity: 0.45 }).addTo(g);
     L.polyline(line, { color: ROUTE_COLOURS[i], weight: 4.5, dashArray: P.lines[i] ? null : '6 6' }).addTo(g);
     r.stops.forEach(s => L.circleMarker([s.display.lat, s.display.lng], { radius: 5, color: '#fff', weight: 2, fillColor: '#c62828', fillOpacity: 1 }).addTo(g));
     L.circleMarker([P.start.lat, P.start.lng], { radius: 6, color: '#fff', weight: 2, fillColor: '#145B35', fillOpacity: 1 }).addTo(g);
+    if (isFinishPlace() && !P.back) L.circleMarker([P.end.lat, P.end.lng], { radius: 6, color: '#fff', weight: 2, fillColor: '#145B35', fillOpacity: 1 }).addTo(g);
     if (!m._fitted) { fitTo(m, pts.map(([lat, lng]) => ({ lat, lng }))); m._fitted = true; }
   });
 }
 
 function renderRoute(v) {
   const P = state.plan, r = P.routes[P.chosen];
-  const legs = svc.googleLegs(P.start, r.stops, P.back);
+  const legs = svc.googleLegs(P.start, r.stops, finishAt());
   v.innerHTML = `
     <button class="back" type="button" id="backRes">‹ Other drives</button>
     <h1>${esc(r.title)}</h1>
@@ -796,7 +824,7 @@ function renderRoute(v) {
       ${r.stops.map((s, k) => `<li class="stopr"><span class="num">${k + 1}</span>
         <div><b>${esc(s.display.address)}</b><small>${esc(s.display.suburb)} · ${sizeName(s.display.size)}${s.display.viewing === 'walk' ? ' · park and walk' : ''}${s.hours ? ` · on ${clockText(s.hours.on)} to ${clockText(s.hours.off)}` : ''}</small></div>
         <span class="t">${clock(s.arriveMin)}</span></li>`).join('')}
-      ${P.back ? `<li class="stopr"><span class="num" style="background:var(--pine)">S</span><div><b>Back to the start</b><small>${fmtDurText(r.backMin)} drive</small></div><span class="t">${clock(r.totalMin)}</span></li>` : ''}
+      ${finishAt() ? `<li class="stopr"><span class="num" style="background:var(--pine)">${P.back ? 'S' : 'F'}</span><div><b>${P.back ? 'Back to the start' : esc(P.end.title)}</b><small>${fmtDurText(r.backMin)} drive</small></div><span class="t">${clock(r.totalMin)}</span></li>` : ''}
     </ol>
     <p class="note">Times assume you leave ${leaveWords()} and allow for driving slowly past the lights.</p>
     <div class="card">
@@ -824,12 +852,13 @@ function openFullMap() {
   document.body.append(o);
   $('#closeMap', o).onclick = closeFullMap;
   const map = makeMap($('#fullMapMap', o));
-  const pts = [...routePoints(r), ...(P.back ? [P.start] : [])];
+  const pts = [...routePoints(r), ...(finishAt() ? [finishAt()] : [])];
   const line = P.lines[P.chosen] || pts.map(p => [p.lat, p.lng]);
   L.polyline(line, { color: '#111', weight: 9, opacity: 0.55 }).addTo(map);
   L.polyline(line, { color: ROUTE_COLOURS[P.chosen], weight: 6, dashArray: P.lines[P.chosen] ? null : '8 8' }).addTo(map);
   r.stops.forEach((s, k) => L.marker([s.display.lat, s.display.lng], { icon: pinIcon('stop', 30, k + 1), zIndexOffset: 500 }).addTo(map));
   L.marker([P.start.lat, P.start.lng], { icon: pinIcon('start', 36, 'Start'), zIndexOffset: 1000 }).addTo(map);
+  if (isFinishPlace() && !P.back) L.marker([P.end.lat, P.end.lng], { icon: pinIcon('start', 36, 'Finish'), zIndexOffset: 1000 }).addTo(map);
   fitTo(map, pts);
 }
 function closeFullMap() { const o = $('#fullMap'); if (o) o.remove(); }
@@ -897,7 +926,8 @@ function speak(text) {
 const driveTarget = () => {
   const P = state.plan, r = P.routes[P.chosen], k = P.driveAt;
   if (k < r.stops.length) return { kind: 'stop', d: r.stops[k].display };
-  if (k === r.stops.length && P.back) return { kind: 'home', d: { ...P.start, address: P.start.title, suburb: P.start.line2 } };
+  const f = finishAt();
+  if (k === r.stops.length && f) return { kind: 'home', d: { ...f, address: f.title, suburb: f.line2 } };
   return null;
 };
 
@@ -976,7 +1006,7 @@ function updateGuide() {
     } else if (!D.arrived) {
       const d = fmtDist(g.toTurn);
       setInstr(g.arrow, g.step.type === 'arrive' ? fmtDist(g.toDest).n : d.n, g.step.type === 'arrive' ? fmtDist(g.toDest).u : d.u,
-        g.step.type === 'arrive' ? (t.kind === 'home' ? 'The start is ahead' : `Stop ${P.driveAt + 1} is ahead${g.step.name ? ' on ' + g.step.name : ''}`) : g.text, g.toTurn < 120);
+        g.step.type === 'arrive' ? (t.kind === 'home' ? (state.plan.back ? 'The start is ahead' : 'Your finish is ahead') : `Stop ${P.driveAt + 1} is ahead${g.step.name ? ' on ' + g.step.name : ''}`) : g.text, g.toTurn < 120);
       if (g.speak) speak(g.speak);
     }
     if (g.arrivedNow) return onArrive();
@@ -1005,7 +1035,7 @@ function drawGuideMap(newLeg) {
       L.polyline(D.line, { color: '#111', weight: 10, opacity: 0.5 }).addTo(D.layer);
       L.polyline(D.line, { color: ROUTE_COLOURS[0], weight: 7 }).addTo(D.layer);
     }
-    L.marker([t.d.lat, t.d.lng], { icon: pinIcon(t.kind === 'home' ? 'start' : 'stop', 34, t.kind === 'home' ? 'S' : state.plan.driveAt + 1) }).addTo(D.layer);
+    L.marker([t.d.lat, t.d.lng], { icon: pinIcon(t.kind === 'home' ? 'start' : 'stop', 34, t.kind === 'home' ? (state.plan.back ? 'S' : 'F') : state.plan.driveAt + 1) }).addTo(D.layer);
     D.me = null;
   }
   if (D.pos) {
@@ -1081,7 +1111,7 @@ function onArrive() {
   D.arrived = true;
   try { navigator.vibrate && navigator.vibrate([200, 100, 200]); } catch (e) { /* none */ }
   if (t.kind === 'home') {
-    speak("You're back at the start. That's the lot. Merry Christmas!");
+    speak(`${P.back ? "You're back at the start" : "You're at your finish"}. That's the lot. Merry Christmas!`);
     return showArrival(`<div class="label">All done</div><h1>You're back!</h1><p style="margin:0">You saw ${sawText()}. Merry Christmas!</p>
       <button class="btn go wide" type="button" id="arrNext">Finish</button>`, () => { P.driveAt++; endDrive(); });
   }
@@ -1089,7 +1119,7 @@ function onArrive() {
   setSeen(d.id, true); // you've been there, so it's ticked off on the All lights map
   const radio = (d.features || []).includes('radio'), station = radio ? radioStation(d.notes) : '';
   speak(`You've arrived at stop ${k + 1}, ${d.address}.${station ? ` Tune your radio to ${station.replace(/\bFM\b/, 'F M').replace(/\bAM\b/, 'A M')}.` : radio ? ' Tune your car radio.' : ''} Enjoy the lights!`);
-  const nextLabel = last ? (P.back ? 'Head back to the start ›' : 'Finish') : `Next stop ›`;
+  const nextLabel = last ? (P.back ? 'Head back to the start ›' : finishAt() ? 'Head to the finish ›' : 'Finish') : `Next stop ›`;
   showArrival(`
     <div class="label">You're here · Stop ${k + 1} of ${r.stops.length}</div>
     <h1 class="where">${esc(d.address)}</h1>
@@ -1100,7 +1130,7 @@ function onArrive() {
     <button class="btn go wide" type="button" id="arrNext">${nextLabel}</button>
     <button class="btn wide" type="button" id="arrStay">Stay a bit longer</button>
     <p class="note" style="text-align:center">${last ? '' : "When you drive off, we'll move on to the next stop by ourselves."}</p>`,
-    () => (last && !P.back ? (P.driveAt++, endDriveDone()) : advance()));
+    () => (last && !finishAt() ? (P.driveAt++, endDriveDone()) : advance()));
 }
 
 function dispTags(d) {
@@ -1149,7 +1179,7 @@ async function headToNext(say, render = true) {
     const h = parseHours(t.d.hours), now = new Date(), c = nightMinutes(now.getHours() * 60 + now.getMinutes());
     if (h && !daytime(now.getHours() * 60) && c < h.on - 2) extra = ` Its lights come on at ${clockText(h.on)}.`;
   }
-  speak(say + (t.kind === 'home' ? 'Heading back to the start.' : `Heading to stop ${P.driveAt + 1}, ${t.d.address}.${extra}`));
+  speak(say + (t.kind === 'home' ? (P.back ? 'Heading back to the start.' : `Heading to your finish, ${t.d.title}.`) : `Heading to stop ${P.driveAt + 1}, ${t.d.address}.${extra}`));
   if (P.step === 'drive') renderPlan();
   if (render) scrollTop();
   if (D.pos) loadLeg(); // directions straight away
@@ -1201,7 +1231,7 @@ function renderDrive(v) {
   if (!D || !t) return endDriveDone();
   if (D.manual) return renderDriveManual(v);
   v.className = 'view drive';
-  const title = t.kind === 'home' ? 'Back to the start' : `Stop ${k + 1} of ${r.stops.length}`;
+  const title = t.kind === 'home' ? (P.back ? 'Back to the start' : 'To the finish') : `Stop ${k + 1} of ${r.stops.length}`;
   v.innerHTML = `
     <div class="card-head"><span class="of">${title}</span>${nightBtn()}<button class="linkbtn" style="color:#fff" type="button" id="endDrive">End drive</button></div>
     <div class="dots">${r.stops.map((_, i) => `<i class="${i < k ? 'done' : i === k ? 'now' : ''}"></i>`).join('')}</div>
@@ -1213,7 +1243,7 @@ function renderDrive(v) {
       <div class="guidecompass" aria-hidden="true"><svg viewBox="0 0 40 40"><path d="M20 3 25 15H15z" fill="#c62828"/><text x="20" y="30" text-anchor="middle" font-size="14" font-weight="800" fill="#c62828" font-family="Inter,system-ui,sans-serif">N</text></svg></div>
     </div>
     <div class="card destcard">
-      <div class="label">${t.kind === 'home' ? 'Heading back to' : 'Heading to'}</div>
+      <div class="label">${t.kind === 'home' && P.back ? 'Heading back to' : 'Heading to'}</div>
       <b class="dest-name">${esc(t.d.address)}</b>
       <small>${esc(t.kind === 'home' ? '' : t.d.suburb + ' · ')}<span id="destAway"></span></small>
     </div>
@@ -1239,7 +1269,7 @@ function renderDriveManual(v) {
   const P = state.plan, r = P.routes[P.chosen], k = P.driveAt, t = driveTarget(), d = t.d;
   v.className = 'view drive';
   v.innerHTML = `
-    <div class="card-head"><span class="of">${t.kind === 'home' ? 'Back to the start' : `Stop ${k + 1} of ${r.stops.length}`}</span>${nightBtn()}<button class="linkbtn" style="color:#fff" type="button" id="endDrive">End drive</button></div>
+    <div class="card-head"><span class="of">${t.kind === 'home' ? (P.back ? 'Back to the start' : 'To the finish') : `Stop ${k + 1} of ${r.stops.length}`}</span>${nightBtn()}<button class="linkbtn" style="color:#fff" type="button" id="endDrive">End drive</button></div>
     <div class="dots">${r.stops.map((_, i) => `<i class="${i < k ? 'done' : i === k ? 'now' : ''}"></i>`).join('')}</div>
     ${P.drive.denied ? '<p class="estimate">Location is turned off for this app, so it can\'t guide you or tell when you\'ve arrived. Your maps app will do the directions; come back and tap Next stop at each one.</p>' : ''}
     <div class="card"><p class="where">${esc(d.address)}</p>
@@ -2460,7 +2490,7 @@ function applyUpdate() {
   if (session.get('tcl.updatedTo') === newVersion) return; // already reloaded for this one
   session.set('tcl.updatedTo', newVersion);
   const P = state.plan; // keep what they'd chosen on the Plan page
-  session.set('tcl.resume', JSON.stringify({ start: P.start, suburbs: [...P.suburbs], minutes: P.minutes, back: P.back, leave: P.leave }));
+  session.set('tcl.resume', JSON.stringify({ start: P.start, suburbs: [...P.suburbs], minutes: P.minutes, back: P.back, fin: P.fin, end: P.end, leave: P.leave }));
   location.reload();
 }
 async function checkForUpdate() {
@@ -2480,6 +2510,7 @@ function startUpdateChecks() {
     if (saved && state.plan.step === 'form') {
       const P = state.plan;
       Object.assign(P, { start: saved.start, minutes: saved.minutes || P.minutes, back: saved.back !== false, leave: saved.leave ?? null });
+      P.fin = saved.fin || (P.back ? 'back' : 'any'); P.end = saved.end || P.end;
       P.suburbs = new Set(saved.suburbs || []);
       if (state.tab === 'plan') renderPlan();
     }

@@ -103,9 +103,10 @@ function rng(seed) {
 }
 
 // Builds and scores routes for one set of display values (weights)
-function makeSolver({ D, view, budget, returnToStart, W = null }) {
+// E: where the drive finishes (0 = back at the start, n + 1 = a finish place given after the displays, -1 = anywhere)
+function makeSolver({ D, view, budget, E = -1, W = null }) {
   const n = view.length; // displays; node of display i is i + 1
-  const legEnd = (order, pos) => (pos < order.length ? order[pos] + 1 : (returnToStart ? 0 : -1));
+  const legEnd = (order, pos) => (pos < order.length ? order[pos] + 1 : E);
   // Opening hours only matter if some display isn't on for the whole drive
   const hasWin = !!W && W.some(w => w && (w.open > 0 || w.close < budget + 30));
   // Minutes for the whole drive, waiting for lights to come on included; Infinity if a stop would be dark by then
@@ -117,7 +118,7 @@ function makeSolver({ D, view, budget, returnToStart, W = null }) {
       if (w) { if (t > w.close - LAST_CALL) return Infinity; if (t < w.open) t = w.open; }
       t += view[c]; prev = c + 1;
     }
-    if (returnToStart && order.length) t += D[prev][0];
+    if (E >= 0 && order.length) t += D[prev][E];
     return t;
   }
   // Can't get there before it switches off, even going straight there
@@ -126,7 +127,7 @@ function makeSolver({ D, view, budget, returnToStart, W = null }) {
   function driveMin(order) {
     let t = 0, prev = 0;
     for (const c of order) { t += D[prev][c + 1]; prev = c + 1; }
-    if (returnToStart && order.length) t += D[prev][0];
+    if (E >= 0 && order.length) t += D[prev][E];
     return t;
   }
   function totalMin(order) {
@@ -143,7 +144,7 @@ function makeSolver({ D, view, budget, returnToStart, W = null }) {
     for (let p = 0; p <= order.length; p++) {
       const a = p === 0 ? 0 : order[p - 1] + 1;
       const b = legEnd(order, p);
-      const add = b === -1 ? D[a][c + 1] : D[a][c + 1] + D[c + 1][b] - D[a][b];
+      const add = b === -1 ? D[a][c + 1] : D[a][c + 1] + D[c + 1][b] - (order.length ? D[a][b] : 0); // an empty route has no last leg yet
       if (add < best) { best = add; at = p; }
     }
     return { add: best + view[c], at };
@@ -154,7 +155,7 @@ function makeSolver({ D, view, budget, returnToStart, W = null }) {
     const spots = [];
     for (let p = 0; p <= order.length; p++) {
       const a = p === 0 ? 0 : order[p - 1] + 1, b = legEnd(order, p);
-      spots.push({ p, cost: b === -1 ? D[a][c + 1] : D[a][c + 1] + D[c + 1][b] - D[a][b] });
+      spots.push({ p, cost: b === -1 ? D[a][c + 1] : D[a][c + 1] + D[c + 1][b] - (order.length ? D[a][b] : 0) });
     }
     spots.sort((x, y) => x.cost - y.cost);
     for (const { p } of spots.slice(0, 5)) {
@@ -247,17 +248,19 @@ function makeSolver({ D, view, budget, returnToStart, W = null }) {
  * @param {object} o.matrix   { durations, distances } for [start, ...displays]
  * @param {number} o.budgetMin minutes available, viewing included
  * @param {boolean} o.returnToStart finish back where you started
+ * @param {boolean} o.endAtLast finish somewhere else: the matrix has that place after the displays
  * @param {number} o.slow     stretch on driving times for crawling past lights (1.2 = 20% slower)
  */
-export function planRoutes({ displays, matrix, budgetMin, returnToStart = true, slow = 1.2, seed = 7, leaveClock = null }) {
+export function planRoutes({ displays, matrix, budgetMin, returnToStart = true, endAtLast = false, slow = 1.2, seed = 7, leaveClock = null }) {
   const n = displays.length;
   if (!n) return [];
+  const E = returnToStart ? 0 : endAtLast ? n + 1 : -1;
   const D = matrix.durations.map(row => row.map(s => (s == null ? Infinity : (s * slow) / 60)));
   const view = displays.map(viewMinutes);
   const score = displays.map(lightScore);
   // Opening hours, as minutes from when you leave (only when we know when that is)
   const W = leaveClock == null ? null : displays.map(d => windowFrom(d, leaveClock));
-  const solver = makeSolver({ D, view, budget: budgetMin, returnToStart, W });
+  const solver = makeSolver({ D, view, budget: budgetMin, E, W });
 
   const most = solver.solve(score.map(s => 1 + 0.3 * s), { seed });
   const best = solver.solve(score.map(s => s * s), { seed: seed + 1 });
@@ -276,16 +279,16 @@ export function planRoutes({ displays, matrix, budgetMin, returnToStart = true, 
     const set = new Set(o.order);
     const dupe = out.some(r => overlap(set, new Set(r.order)) >= 0.75);
     if (dupe) continue;
-    out.push(describe(o, displays, matrix, D, view, returnToStart, slow, W));
+    out.push(describe(o, displays, matrix, D, view, E, slow, W));
   }
   // When the area is small enough that the drives come out alike, offer a shorter one instead,
   // so there's still a real choice (e.g. for tired kids)
   if (out.length < 3 && budgetMin >= 40) {
-    const quickSolver = makeSolver({ D, view, budget: budgetMin * 0.6, returnToStart, W });
+    const quickSolver = makeSolver({ D, view, budget: budgetMin * 0.6, E, W });
     const quick = quickSolver.solve(score.map(s => s * s), { seed: seed + 3 });
     const longest = out.length ? out[0].totalMin : Infinity;
     if (quick.length && quickSolver.totalMin(quick) < longest * 0.8) {
-      out.push(describe({ key: 'quick', title: 'Shorter drive', blurb: 'The best ones in less time', order: quick }, displays, matrix, D, view, returnToStart, slow, W));
+      out.push(describe({ key: 'quick', title: 'Shorter drive', blurb: 'The best ones in less time', order: quick }, displays, matrix, D, view, E, slow, W));
     }
   }
   return out;
@@ -296,7 +299,7 @@ function overlap(a, b) {
   return common / Math.max(1, Math.min(a.size, b.size));
 }
 
-function describe(o, displays, matrix, D, view, returnToStart, slow, W = null) {
+function describe(o, displays, matrix, D, view, E, slow, W = null) {
   let t = 0, drive = 0, metres = 0, prev = 0, wait = 0;
   const stops = [];
   for (const c of o.order) {
@@ -308,8 +311,8 @@ function describe(o, displays, matrix, D, view, returnToStart, slow, W = null) {
     t += waitMin + view[c]; wait += waitMin; prev = c + 1;
   }
   let backMin = 0;
-  if (returnToStart) {
-    backMin = D[prev][0]; drive += backMin; t += backMin; metres += matrix.distances[prev][0] || 0;
+  if (E >= 0) { // the last drive: back to the start, or on to the finish place
+    backMin = D[prev][E]; drive += backMin; t += backMin; metres += matrix.distances[prev][E] || 0;
   }
   return {
     key: o.key, title: o.title, blurb: o.blurb, order: o.order, stops,
@@ -323,18 +326,20 @@ function describe(o, displays, matrix, D, view, returnToStart, slow, W = null) {
  * straight-line road estimates, and viewing time at each. start is optional; without it the drive starts at
  * whichever display gives the shortest drive.
  */
-export function tourMinutes({ start = null, displays, returnToStart = true, slow = 1.2 }) {
+export function tourMinutes({ start = null, displays, returnToStart = true, end = null, slow = 1.2 }) {
   const n = displays.length;
   if (!n) return { minutes: 0, driveMin: 0, viewMin: 0, count: 0 };
-  const pts = start ? [start, ...displays] : displays.slice();
+  const finish = !!start && !returnToStart && !!end; // finish somewhere else: that place goes last
+  const pts = start ? [start, ...displays, ...(finish ? [end] : [])] : displays.slice();
+  const last = finish ? pts.length - 1 : -1;
   const M = estimateMatrix(pts).durations.map(r => r.map(s => (s * slow) / 60));
   const closed = !!start && returnToStart;
   const length = t => {
     let x = 0; for (let i = 1; i < t.length; i++) x += M[t[i - 1]][t[i]];
-    return x + (closed && t.length > 1 ? M[t[t.length - 1]][t[0]] : 0);
+    return x + (closed && t.length > 1 ? M[t[t.length - 1]][t[0]] : 0) + (finish ? M[t[t.length - 1]][last] : 0);
   };
   function nearestFrom(first) {
-    const left = new Set(pts.map((_, i) => i)); left.delete(first);
+    const left = new Set(pts.map((_, i) => i)); left.delete(first); left.delete(last);
     const t = [first];
     while (left.size) {
       const last = t[t.length - 1]; let best = -1;
@@ -364,11 +369,11 @@ export function tourMinutes({ start = null, displays, returnToStart = true, slow
 
 // Displays you could reach and get back from at all within the time, best first; caps the list for the
 // road-time lookup (the free routing service takes up to about 100 points per request).
-export function shortlist(start, displays, budgetMin, max = 70) {
+export function shortlist(start, displays, budgetMin, max = 70, end = null) {
   const scored = displays
     .map(d => {
       const km = haversineKm(start, d);
-      const roughRound = ((km * 1.4 * 2) / 32) * 60 + viewMinutes(d);
+      const roughRound = (((km + haversineKm(d, end || start)) * 1.4) / 32) * 60 + viewMinutes(d); // there, and on to the finish
       return { d, km, ok: roughRound <= budgetMin * 1.15 };
     })
     .filter(x => x.ok)

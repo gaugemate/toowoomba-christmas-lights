@@ -187,7 +187,8 @@ export const isAndroid = () => /Android/i.test(navigator.userAgent);
 export const isIPhone = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
 // Google Maps takes only a few stops per link on a phone, so long drives are split into legs of 4 stops
-export function googleLegs(start, stops, returnToStart) {
+// end: where the drive finishes (the start itself, a place they chose, or nothing for "anywhere")
+export function googleLegs(start, stops, end) {
   const pts = stops.map(s => s.display);
   const legs = [];
   let from = start, i = 0;
@@ -202,8 +203,8 @@ export function googleLegs(start, stops, returnToStart) {
     });
     from = dest; i += 4;
   }
-  if (returnToStart && pts.length) {
-    legs.push({ label: 'Back to start', url: `https://www.google.com/maps/dir/?api=1&origin=${from.lat},${from.lng}&destination=${start.lat},${start.lng}&travelmode=driving` });
+  if (end && pts.length) {
+    legs.push({ label: end === start ? 'Back to start' : 'To the finish', url: `https://www.google.com/maps/dir/?api=1&origin=${from.lat},${from.lng}&destination=${end.lat},${end.lng}&travelmode=driving` });
   }
   return legs;
 }

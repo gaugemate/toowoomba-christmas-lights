@@ -575,3 +575,6 @@ html.night .dpop-close{background:#222c26}
 html.night .chip[aria-pressed="true"], html.night .seg button[aria-pressed="true"], html.night .seenbtn[aria-pressed="true"], html.night .fullmap{background:#1f5136;border-color:#1f5136;color:#e3ebe5}
 /* The ☾ Night / ☀︎ Day button on the drive screen */
 .nightbtn{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 14px;border-radius:var(--radius-pill);border:1.5px solid rgba(255,255,255,.45);background:transparent;color:inherit;font:inherit;font-weight:700;font-size:15px;margin-left:auto;margin-right:12px;cursor:pointer}
+/* Plan a drive: where to finish (back here / anywhere / somewhere else, with its address box) */
+.finlabel{font-weight:700;font-size:1rem;margin:14px 0 6px;color:var(--ink)}
+.endbox{margin-top:10px}

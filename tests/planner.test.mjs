@@ -129,3 +129,21 @@ test('reads the radio station from the notes', () => {
   assert.equal(radioStation('Santa visits at 7.30'), '');
   assert.equal(radioStation(''), '');
 });
+
+test('finishing somewhere else: the last drive goes there, and it all still fits', () => {
+  const HOME = { lat: -27.46, lng: 151.952 }; // Highfields, well north of the start
+  const budgetMin = 120;
+  const list = shortlist(START, SAMPLE_DISPLAYS, budgetMin, 70, HOME);
+  const matrix = estimateMatrix([START, ...list, HOME]);
+  const routes = planRoutes({ displays: list, matrix, budgetMin, returnToStart: false, endAtLast: true });
+  assert.ok(routes.length > 0);
+  const D = matrix.durations.map(r => r.map(s => (s * routes[0].slow) / 60));
+  for (const r of routes) {
+    assert.ok(r.totalMin <= budgetMin + 0.01, `${r.title} took ${r.totalMin}`);
+    const last = r.stops[r.stops.length - 1].index + 1;
+    assert.ok(Math.abs(r.backMin - D[last][list.length + 1]) < 1e-9, 'last leg is to the finish place');
+  }
+  const t = tourMinutes({ start: START, displays: list.slice(0, 5), returnToStart: false, end: HOME });
+  const oneWay = tourMinutes({ start: START, displays: list.slice(0, 5), returnToStart: false });
+  assert.ok(t.minutes > oneWay.minutes, 'the drive to the finish is counted');
+});
